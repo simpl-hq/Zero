@@ -2,7 +2,6 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -112,12 +111,13 @@ namespace ZeroSetup
             _window = new Window();
             _window.Title = "Zero Setup";
             _window.Width = 600;
-            _window.Height = 436;
+            _window.Height = 440;
             _window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
             _window.ResizeMode = ResizeMode.NoResize;
             _window.WindowStyle = WindowStyle.None;
             _window.AllowsTransparency = true;
             _window.Background = Brushes.Transparent;
+            _window.Icon = RenderWindowBadgeIcon(64);
 
             Border rootShell = new Border();
             rootShell.Margin = new Thickness(12);
@@ -136,12 +136,10 @@ namespace ZeroSetup
             shellGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(52) });
             shellGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-            // Top Chrome Bar
             Grid header = BuildHeader();
             Grid.SetRow(header, 0);
             shellGrid.Children.Add(header);
 
-            // Body container
             Grid body = new Grid();
             body.Margin = new Thickness(34, 4, 34, 28);
             Grid.SetRow(body, 1);
@@ -183,16 +181,16 @@ namespace ZeroSetup
             left.VerticalAlignment = VerticalAlignment.Center;
             left.Margin = new Thickness(22, 0, 0, 0);
 
-            Image miniLogo = CreateWordmarkImage(16);
-            miniLogo.Margin = new Thickness(0, 0, 10, 0);
-            left.Children.Add(miniLogo);
+            UIElement miniLockup = CreateZeroBrandLockup(22, 13.5, 7.5, false);
+            ((FrameworkElement)miniLockup).Margin = new Thickness(0, 0, 10, 0);
+            left.Children.Add(miniLockup);
 
             Border versionPill = new Border();
-            versionPill.CornerRadius = new CornerRadius(99);
-            versionPill.Background = BrushFromHex("#121214");
+            versionPill.CornerRadius = new CornerRadius(6);
+            versionPill.Background = BrushFromHex("#141416");
             versionPill.BorderBrush = BrushFromHex("#262629");
             versionPill.BorderThickness = new Thickness(1);
-            versionPill.Padding = new Thickness(8, 2, 8, 2);
+            versionPill.Padding = new Thickness(7, 2, 7, 2);
             versionPill.VerticalAlignment = VerticalAlignment.Center;
 
             TextBlock verTxt = new TextBlock();
@@ -251,49 +249,39 @@ namespace ZeroSetup
             hero.VerticalAlignment = VerticalAlignment.Center;
             hero.HorizontalAlignment = HorizontalAlignment.Center;
 
-            Image wordmark = CreateWordmarkImage(40);
-            wordmark.HorizontalAlignment = HorizontalAlignment.Center;
-            wordmark.Margin = new Thickness(0, 0, 0, 16);
-            hero.Children.Add(wordmark);
+            UIElement heroBrand = CreateZeroBrandLockup(52, 34, 10.5, true);
+            ((FrameworkElement)heroBrand).HorizontalAlignment = HorizontalAlignment.Center;
+            ((FrameworkElement)heroBrand).Margin = new Thickness(0, 0, 0, 20);
+            hero.Children.Add(heroBrand);
 
             TextBlock title = new TextBlock();
-            title.Text = "Privacy Should Be Effortless.";
+            title.Text = "Private by design.";
             title.FontFamily = new FontFamily("Segoe UI");
-            title.FontSize = 20;
+            title.FontSize = 18;
             title.FontWeight = FontWeights.SemiBold;
-            title.Foreground = Brushes.White;
+            title.Foreground = BrushFromHex("#F5F5F7");
             title.HorizontalAlignment = HorizontalAlignment.Center;
-            title.Margin = new Thickness(0, 0, 0, 8);
+            title.Margin = new Thickness(0, 0, 0, 6);
             hero.Children.Add(title);
 
             TextBlock sub = new TextBlock();
-            sub.Text = "Post-quantum encrypted messaging with zero phone numbers, zero emails, and zero persistent identifiers.";
+            sub.Text = "End-to-end encrypted messaging. No phone number. No accounts.";
             sub.FontFamily = new FontFamily("Segoe UI");
-            sub.FontSize = 12.5;
+            sub.FontSize = 13;
             sub.Foreground = BrushFromHex("#8E8E93");
             sub.TextWrapping = TextWrapping.Wrap;
             sub.TextAlignment = TextAlignment.Center;
-            sub.MaxWidth = 430;
-            sub.Margin = new Thickness(0, 0, 0, 18);
+            sub.MaxWidth = 420;
+            sub.Margin = new Thickness(0, 0, 0, 16);
             hero.Children.Add(sub);
 
-            StackPanel pills = new StackPanel();
-            pills.Orientation = Orientation.Horizontal;
-            pills.HorizontalAlignment = HorizontalAlignment.Center;
-            pills.Margin = new Thickness(0, 0, 0, 12);
-            pills.Children.Add(CreateSpecPill("Curve448 + sntrup761"));
-            pills.Children.Add(CreateSpecPill("16 KB Padded"));
-            pills.Children.Add(CreateSpecPill("2-Hop Onion"));
-            hero.Children.Add(pills);
-
-            // Collapsible customize panel
             _customPanel = new Border();
             _customPanel.Visibility = Visibility.Collapsed;
             _customPanel.Background = BrushFromHex("#0A0A0C");
             _customPanel.BorderBrush = BrushFromHex("#1F1F22");
             _customPanel.BorderThickness = new Thickness(1);
             _customPanel.CornerRadius = new CornerRadius(12);
-            _customPanel.Padding = new Thickness(14, 10, 14, 10);
+            _customPanel.Padding = new Thickness(14, 11, 14, 11);
             _customPanel.Margin = new Thickness(0, 4, 0, 6);
             _customPanel.Width = 468;
 
@@ -307,6 +295,7 @@ namespace ZeroSetup
             _dirBox.FontFamily = new FontFamily("Consolas, Segoe UI");
             _dirBox.FontSize = 11.5;
             _dirBox.Foreground = Brushes.White;
+            _dirBox.CaretBrush = Brushes.White;
             _dirBox.Background = BrushFromHex("#141416");
             _dirBox.BorderBrush = BrushFromHex("#2A2A2E");
             _dirBox.BorderThickness = new Thickness(1);
@@ -330,7 +319,10 @@ namespace ZeroSetup
                     dlg.Description = "Select Zero installation folder";
                     if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK && !string.IsNullOrEmpty(dlg.SelectedPath))
                     {
-                        _dirBox.Text = System.IO.Path.Combine(dlg.SelectedPath, "Zero");
+                        string leaf = System.IO.Path.GetFileName(dlg.SelectedPath.TrimEnd('\\', '/'));
+                        _dirBox.Text = string.Equals(leaf, "Zero", StringComparison.OrdinalIgnoreCase)
+                            ? dlg.SelectedPath
+                            : System.IO.Path.Combine(dlg.SelectedPath, "Zero");
                     }
                 }
             };
@@ -340,9 +332,9 @@ namespace ZeroSetup
 
             StackPanel checks = new StackPanel();
             checks.Orientation = Orientation.Horizontal;
-            checks.Margin = new Thickness(0, 8, 0, 0);
+            checks.Margin = new Thickness(0, 10, 0, 0);
             _desktopShortcutCheck = CreateMonochromeCheck("Desktop shortcut", true);
-            _desktopShortcutCheck.Margin = new Thickness(0, 0, 18, 0);
+            _desktopShortcutCheck.Margin = new Thickness(0, 0, 20, 0);
             _startMenuShortcutCheck = CreateMonochromeCheck("Start Menu shortcut", true);
             checks.Children.Add(_desktopShortcutCheck);
             checks.Children.Add(_startMenuShortcutCheck);
@@ -354,7 +346,6 @@ namespace ZeroSetup
             Grid.SetRow(hero, 0);
             grid.Children.Add(hero);
 
-            // Footer action bar
             Grid footer = new Grid();
             footer.Margin = new Thickness(0, 10, 0, 0);
             footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -362,17 +353,17 @@ namespace ZeroSetup
             footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             Button customToggle = new Button();
-            customToggle.Content = "Install options";
+            customToggle.Content = "Options";
             customToggle.FontFamily = new FontFamily("Segoe UI");
-            customToggle.FontSize = 12;
-            customToggle.Padding = new Thickness(14, 9, 14, 9);
+            customToggle.FontSize = 12.5;
+            customToggle.Padding = new Thickness(16, 9, 16, 9);
             customToggle.Cursor = Cursors.Hand;
-            customToggle.Style = CreateFlatButtonStyle("#0A0A0C", "#161618", "#8E8E93", "#FFFFFF", 99);
+            customToggle.Style = CreateFlatButtonStyle("#141416", "#1F1F23", "#A1A1A6", "#FFFFFF", 10);
             customToggle.Click += delegate
             {
                 bool show = _customPanel.Visibility != Visibility.Visible;
                 _customPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-                customToggle.Content = show ? "Hide options" : "Install options";
+                customToggle.Content = show ? "Hide Options" : "Options";
             };
             Grid.SetColumn(customToggle, 0);
             footer.Children.Add(customToggle);
@@ -384,7 +375,7 @@ namespace ZeroSetup
             installBtn.FontWeight = FontWeights.SemiBold;
             installBtn.Padding = new Thickness(28, 11, 28, 11);
             installBtn.Cursor = Cursors.Hand;
-            installBtn.Style = CreateFlatButtonStyle("#FFFFFF", "#E5E5EA", "#000000", "#000000", 99);
+            installBtn.Style = CreateFlatButtonStyle("#FFFFFF", "#E5E5EA", "#000000", "#000000", 10);
             installBtn.Click += delegate { StartInstall(); };
             Grid.SetColumn(installBtn, 2);
             footer.Children.Add(installBtn);
@@ -403,10 +394,10 @@ namespace ZeroSetup
             stack.HorizontalAlignment = HorizontalAlignment.Center;
             stack.Width = 420;
 
-            Image wordmark = CreateWordmarkImage(34);
-            wordmark.HorizontalAlignment = HorizontalAlignment.Center;
-            wordmark.Margin = new Thickness(0, 0, 0, 26);
-            stack.Children.Add(wordmark);
+            UIElement lockup = CreateZeroBrandLockup(44, 28, 9.5, true);
+            ((FrameworkElement)lockup).HorizontalAlignment = HorizontalAlignment.Center;
+            ((FrameworkElement)lockup).Margin = new Thickness(0, 0, 0, 28);
+            stack.Children.Add(lockup);
 
             Grid labelRow = new Grid();
             labelRow.Margin = new Thickness(0, 0, 0, 10);
@@ -445,10 +436,10 @@ namespace ZeroSetup
             stack.Children.Add(track);
 
             TextBlock note = new TextBlock();
-            note.Text = "Verifying cryptographic runtime and creating local encrypted environment";
+            note.Text = "Setting up your private workspace.";
             note.FontFamily = new FontFamily("Segoe UI");
-            note.FontSize = 11.5;
-            note.Foreground = BrushFromHex("#636366");
+            note.FontSize = 12;
+            note.Foreground = BrushFromHex("#8E8E93");
             note.HorizontalAlignment = HorizontalAlignment.Center;
             note.Margin = new Thickness(0, 14, 0, 0);
             stack.Children.Add(note);
@@ -522,17 +513,17 @@ namespace ZeroSetup
             closeBtn.Padding = new Thickness(20, 10, 20, 10);
             closeBtn.Margin = new Thickness(0, 0, 10, 0);
             closeBtn.Cursor = Cursors.Hand;
-            closeBtn.Style = CreateFlatButtonStyle("#121214", "#1F1F23", "#D1D1D6", "#FFFFFF", 99);
+            closeBtn.Style = CreateFlatButtonStyle("#141416", "#1F1F23", "#D1D1D6", "#FFFFFF", 10);
             closeBtn.Click += delegate { _window.Close(); };
 
             Button launchBtn = new Button();
-            launchBtn.Content = "Launch Zero";
+            launchBtn.Content = "Open Zero";
             launchBtn.FontFamily = new FontFamily("Segoe UI");
             launchBtn.FontSize = 14;
             launchBtn.FontWeight = FontWeights.SemiBold;
             launchBtn.Padding = new Thickness(28, 10, 28, 10);
             launchBtn.Cursor = Cursors.Hand;
-            launchBtn.Style = CreateFlatButtonStyle("#FFFFFF", "#E5E5EA", "#000000", "#000000", 99);
+            launchBtn.Style = CreateFlatButtonStyle("#FFFFFF", "#E5E5EA", "#000000", "#000000", 10);
             launchBtn.Click += delegate
             {
                 LaunchInstalledApp();
@@ -561,7 +552,7 @@ namespace ZeroSetup
             center.MaxWidth = 440;
 
             TextBlock errTitle = new TextBlock();
-            errTitle.Text = "Installation did not complete";
+            errTitle.Text = "Installation couldn't complete";
             errTitle.FontFamily = new FontFamily("Segoe UI");
             errTitle.FontSize = 19;
             errTitle.FontWeight = FontWeights.SemiBold;
@@ -592,7 +583,7 @@ namespace ZeroSetup
             closeBtn.Padding = new Thickness(20, 10, 20, 10);
             closeBtn.Margin = new Thickness(0, 0, 10, 0);
             closeBtn.Cursor = Cursors.Hand;
-            closeBtn.Style = CreateFlatButtonStyle("#121214", "#1F1F23", "#D1D1D6", "#FFFFFF", 99);
+            closeBtn.Style = CreateFlatButtonStyle("#141416", "#1F1F23", "#D1D1D6", "#FFFFFF", 10);
             closeBtn.Click += delegate { _window.Close(); };
 
             Button retryBtn = new Button();
@@ -602,7 +593,7 @@ namespace ZeroSetup
             retryBtn.FontWeight = FontWeights.SemiBold;
             retryBtn.Padding = new Thickness(24, 10, 24, 10);
             retryBtn.Cursor = Cursors.Hand;
-            retryBtn.Style = CreateFlatButtonStyle("#FFFFFF", "#E5E5EA", "#000000", "#000000", 99);
+            retryBtn.Style = CreateFlatButtonStyle("#FFFFFF", "#E5E5EA", "#000000", "#000000", 10);
             retryBtn.Click += delegate { SwitchPane(_welcomePane); };
 
             footer.Children.Add(closeBtn);
@@ -629,13 +620,15 @@ namespace ZeroSetup
                 return;
             }
             _installDir = System.IO.Path.GetFullPath(chosen);
+            bool wantDesktopShortcut = _desktopShortcutCheck == null || _desktopShortcutCheck.IsChecked == true;
+            bool wantStartMenuShortcut = _startMenuShortcutCheck == null || _startMenuShortcutCheck.IsChecked == true;
             _installing = true;
 
             _currentProgress = 0;
             _targetProgress = 18;
             _progressFill.Width = 0;
             _percentLabel.Text = "0%";
-            _statusLabel.Text = "Preparing Windows Installer package…";
+            _statusLabel.Text = "Preparing installer…";
             SwitchPane(_progressPane);
 
             _progressTimer = new DispatcherTimer();
@@ -657,32 +650,36 @@ namespace ZeroSetup
                 try
                 {
                     Directory.CreateDirectory(tempDir);
-                    SetProgress(24, "Verifying Zero installer SHA-256 checksum…");
+                    SetProgress(24, "Verifying installer…");
                     string msiPath = ExtractAndVerifyMsi(tempDir);
 
-                    SetProgress(36, "Deploying Zero Core & Post-Quantum Runtime…");
-                    string args = "/i \"" + msiPath + "\" /qn /norestart INSTALLDIR=\"" + _installDir + "\"";
+                    SetProgress(36, "Preparing Zero…");
+                    string desktopProp = wantDesktopShortcut ? "INSTALLDESKTOPSHORTCUT=\"true\"" : "INSTALLDESKTOPSHORTCUT=\"\"";
+                    string menuProp = wantStartMenuShortcut ? "INSTALLSTARTMENUSHORTCUT=\"true\"" : "INSTALLSTARTMENUSHORTCUT=\"\"";
+                    string args = "/i \"" + msiPath + "\" /qn /norestart INSTALLDIR=\"" + _installDir + "\" " + desktopProp + " " + menuProp;
                     ProcessStartInfo psi = new ProcessStartInfo("msiexec.exe", args);
                     psi.UseShellExecute = true;
                     psi.Verb = "runas";
                     psi.WindowStyle = ProcessWindowStyle.Hidden;
 
-                    SetProgress(62, "Installing application files and shortcuts…");
+                    SetProgress(62, "Installing Zero…");
                     using (Process proc = Process.Start(psi))
                     {
                         while (!proc.WaitForExit(350))
                         {
                             if (_targetProgress < 92)
                             {
-                                SetProgress(_targetProgress + 2.5, "Installing Zero to " + _installDir + "…");
+                                SetProgress(_targetProgress + 2.5, "Installing Zero…");
                             }
                         }
 
                         if (proc.ExitCode != 0 && proc.ExitCode != 3010)
                         {
-                            throw new Exception("Windows Installer returned exit code " + proc.ExitCode + ".");
+                            throw new Exception("Windows Installer exited with code " + proc.ExitCode + ".");
                         }
                     }
+
+                    ApplyShortcutPreferences(_installDir, wantDesktopShortcut, wantStartMenuShortcut);
 
                     SetProgress(100, "Zero is installed.");
                     Thread.Sleep(350);
@@ -712,6 +709,67 @@ namespace ZeroSetup
             });
             worker.IsBackground = true;
             worker.Start();
+        }
+
+        private static void ApplyShortcutPreferences(string installDir, bool wantDesktop, bool wantStartMenu)
+        {
+            string exePath = System.IO.Path.Combine(installDir, "Zero.exe");
+            string userDesktop = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Zero.lnk");
+            string commonDesktop = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "Zero.lnk");
+            string userMenuDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Zero");
+            string commonMenuDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), "Zero");
+
+            if (!wantDesktop)
+            {
+                TryDeleteFile(userDesktop);
+                TryDeleteFile(commonDesktop);
+            }
+            else if (File.Exists(exePath) && !File.Exists(userDesktop) && !File.Exists(commonDesktop))
+            {
+                TryCreateShortcut(userDesktop, exePath, installDir);
+            }
+
+            if (!wantStartMenu)
+            {
+                TryDeleteDir(userMenuDir);
+                TryDeleteDir(commonMenuDir);
+            }
+            else if (File.Exists(exePath) && !Directory.Exists(userMenuDir) && !Directory.Exists(commonMenuDir))
+            {
+                try
+                {
+                    Directory.CreateDirectory(userMenuDir);
+                    TryCreateShortcut(System.IO.Path.Combine(userMenuDir, "Zero.lnk"), exePath, installDir);
+                }
+                catch { }
+            }
+        }
+
+        private static void TryCreateShortcut(string lnkPath, string targetExe, string workingDir)
+        {
+            try
+            {
+                Type shellType = Type.GetTypeFromProgID("WScript.Shell");
+                if (shellType == null) return;
+                object shell = Activator.CreateInstance(shellType);
+                object shortcut = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { lnkPath });
+                Type scType = shortcut.GetType();
+                scType.InvokeMember("TargetPath", BindingFlags.SetProperty, null, shortcut, new object[] { targetExe });
+                scType.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, shortcut, new object[] { workingDir });
+                scType.InvokeMember("Description", BindingFlags.SetProperty, null, shortcut, new object[] { "Zero by Simpl" });
+                scType.InvokeMember("IconLocation", BindingFlags.SetProperty, null, shortcut, new object[] { targetExe + ",0" });
+                scType.InvokeMember("Save", BindingFlags.InvokeMethod, null, shortcut, null);
+            }
+            catch { }
+        }
+
+        private static void TryDeleteFile(string path)
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(path) && File.Exists(path)) File.Delete(path);
+            }
+            catch { }
         }
 
         private void SetProgress(double pct, string status)
@@ -840,50 +898,81 @@ namespace ZeroSetup
             return outMsi;
         }
 
-        private static Image CreateWordmarkImage(double height)
+        private static ImageSource RenderWindowBadgeIcon(int pixelSize)
         {
-            Image img = new Image();
-            img.Height = height;
-            img.Stretch = Stretch.Uniform;
-            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
-            try
-            {
-                Assembly asm = Assembly.GetExecutingAssembly();
-                using (Stream s = asm.GetManifestResourceStream("ZeroWordmark.png"))
-                {
-                    if (s != null)
-                    {
-                        BitmapImage bmp = new BitmapImage();
-                        bmp.BeginInit();
-                        bmp.CacheOption = BitmapCacheOption.OnLoad;
-                        bmp.StreamSource = s;
-                        bmp.EndInit();
-                        bmp.Freeze();
-                        img.Source = bmp;
-                    }
-                }
-            }
-            catch { }
-            return img;
+            UIElement el = CreateZeroLogo(pixelSize);
+            el.Measure(new Size(pixelSize, pixelSize));
+            el.Arrange(new Rect(0, 0, pixelSize, pixelSize));
+            RenderTargetBitmap rtb = new RenderTargetBitmap(pixelSize, pixelSize, 96, 96, PixelFormats.Pbgra32);
+            rtb.Render(el);
+            rtb.Freeze();
+            return rtb;
         }
 
-        private static Border CreateSpecPill(string text)
+        private static UIElement CreateZeroBrandLockup(double badgeSize, double titleFontSize, double subFontSize, bool showBySimpl)
         {
-            Border b = new Border();
-            b.CornerRadius = new CornerRadius(99);
-            b.Background = BrushFromHex("#0A0A0C");
-            b.BorderBrush = BrushFromHex("#222226");
-            b.BorderThickness = new Thickness(1);
-            b.Padding = new Thickness(10, 4, 10, 4);
-            b.Margin = new Thickness(4, 0, 4, 0);
+            StackPanel row = new StackPanel();
+            row.Orientation = Orientation.Horizontal;
+            row.VerticalAlignment = VerticalAlignment.Center;
 
-            TextBlock t = new TextBlock();
-            t.Text = text;
-            t.FontFamily = new FontFamily("Segoe UI");
-            t.FontSize = 10.5;
-            t.Foreground = BrushFromHex("#A1A1A6");
-            b.Child = t;
-            return b;
+            UIElement badge = CreateZeroLogo(badgeSize);
+            ((FrameworkElement)badge).VerticalAlignment = VerticalAlignment.Center;
+            ((FrameworkElement)badge).Margin = new Thickness(0, 0, Math.Round(badgeSize * 0.28, 1), 0);
+            row.Children.Add(badge);
+
+            StackPanel textCol = new StackPanel();
+            textCol.VerticalAlignment = VerticalAlignment.Center;
+
+            TextBlock zeroText = new TextBlock();
+            zeroText.Text = "ZERO.";
+            zeroText.FontFamily = new FontFamily("Segoe UI Black, Arial Black, Segoe UI");
+            zeroText.FontSize = titleFontSize;
+            zeroText.FontWeight = FontWeights.Black;
+            zeroText.Foreground = Brushes.White;
+            zeroText.LineHeight = titleFontSize * 1.02;
+            zeroText.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+            textCol.Children.Add(zeroText);
+
+            if (showBySimpl)
+            {
+                TextBlock bySimpl = new TextBlock();
+                bySimpl.Text = "BY SIMPL";
+                bySimpl.FontFamily = new FontFamily("Segoe UI Semibold, Segoe UI");
+                bySimpl.FontSize = subFontSize;
+                bySimpl.FontWeight = FontWeights.Bold;
+                bySimpl.Foreground = BrushFromHex("#8E8E93");
+                bySimpl.Margin = new Thickness(1, 2, 0, 0);
+                textCol.Children.Add(bySimpl);
+            }
+
+            row.Children.Add(textCol);
+            return row;
+        }
+
+        private static UIElement CreateZeroLogo(double size)
+        {
+            Border badge = new Border();
+            badge.Width = size;
+            badge.Height = size;
+            badge.CornerRadius = new CornerRadius(Math.Round(size * 0.215, 1));
+            badge.Background = Brushes.White;
+            badge.SnapsToDevicePixels = true;
+
+            Viewbox vb = new Viewbox();
+            vb.Stretch = Stretch.Uniform;
+
+            Canvas canvas = new Canvas();
+            canvas.Width = 132;
+            canvas.Height = 132;
+
+            System.Windows.Shapes.Path zPath = new System.Windows.Shapes.Path();
+            zPath.Fill = BrushFromHex("#0A0A0A");
+            zPath.Data = Geometry.Parse("M 43.75,33 H 91.25 V 44 L 55.25,88 H 92.25 V 99 H 39.75 V 88 L 74.75,44 H 43.75 Z");
+            canvas.Children.Add(zPath);
+
+            vb.Child = canvas;
+            badge.Child = vb;
+            return badge;
         }
 
         private static CheckBox CreateMonochromeCheck(string label, bool isChecked)
@@ -893,7 +982,58 @@ namespace ZeroSetup
             cb.IsChecked = isChecked;
             cb.Foreground = BrushFromHex("#D1D1D6");
             cb.FontFamily = new FontFamily("Segoe UI");
-            cb.FontSize = 11.5;
+            cb.FontSize = 12;
+            cb.Cursor = Cursors.Hand;
+
+            ControlTemplate tpl = new ControlTemplate(typeof(CheckBox));
+            FrameworkElementFactory row = new FrameworkElementFactory(typeof(StackPanel));
+            row.SetValue(StackPanel.OrientationProperty, Orientation.Horizontal);
+            row.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+
+            FrameworkElementFactory box = new FrameworkElementFactory(typeof(Border));
+            box.Name = "box";
+            box.SetValue(FrameworkElement.WidthProperty, 16.0);
+            box.SetValue(FrameworkElement.HeightProperty, 16.0);
+            box.SetValue(Border.CornerRadiusProperty, new CornerRadius(4.5));
+            box.SetValue(Border.BackgroundProperty, BrushFromHex("#141416"));
+            box.SetValue(Border.BorderBrushProperty, BrushFromHex("#3A3A3E"));
+            box.SetValue(Border.BorderThicknessProperty, new Thickness(1));
+            box.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 8, 0));
+            box.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+
+            FrameworkElementFactory mark = new FrameworkElementFactory(typeof(System.Windows.Shapes.Path));
+            mark.Name = "mark";
+            mark.SetValue(Shape.StrokeProperty, BrushFromHex("#0A0A0A"));
+            mark.SetValue(Shape.StrokeThicknessProperty, 1.9);
+            mark.SetValue(Shape.StrokeStartLineCapProperty, PenLineCap.Round);
+            mark.SetValue(Shape.StrokeEndLineCapProperty, PenLineCap.Round);
+            mark.SetValue(Shape.StrokeLineJoinProperty, PenLineJoin.Round);
+            mark.SetValue(System.Windows.Shapes.Path.DataProperty, Geometry.Parse("M 3.5,8.2 L 6.6,11.2 L 12.5,4.8"));
+            mark.SetValue(UIElement.VisibilityProperty, Visibility.Collapsed);
+            box.AppendChild(mark);
+
+            FrameworkElementFactory cp = new FrameworkElementFactory(typeof(ContentPresenter));
+            cp.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+
+            row.AppendChild(box);
+            row.AppendChild(cp);
+            tpl.VisualTree = row;
+
+            Trigger checkedTrig = new Trigger();
+            checkedTrig.Property = System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty;
+            checkedTrig.Value = true;
+            checkedTrig.Setters.Add(new Setter(Border.BackgroundProperty, Brushes.White, "box"));
+            checkedTrig.Setters.Add(new Setter(Border.BorderBrushProperty, Brushes.White, "box"));
+            checkedTrig.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Visible, "mark"));
+            tpl.Triggers.Add(checkedTrig);
+
+            Trigger hoverTrig = new Trigger();
+            hoverTrig.Property = UIElement.IsMouseOverProperty;
+            hoverTrig.Value = true;
+            hoverTrig.Setters.Add(new Setter(Control.ForegroundProperty, Brushes.White));
+            tpl.Triggers.Add(hoverTrig);
+
+            cb.Template = tpl;
             return cb;
         }
 
@@ -936,7 +1076,7 @@ namespace ZeroSetup
         {
             try
             {
-                if (Directory.Exists(dir)) Directory.Delete(dir, true);
+                if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir)) Directory.Delete(dir, true);
             }
             catch { }
         }

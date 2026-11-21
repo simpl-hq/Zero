@@ -107,7 +107,6 @@ fun MemberSupportChatAppBar(
   } else {
     DefaultAppBar(
       navigationButton = { NavigationButtonBack(onBackClicked) },
-      fixedTitleText = stringResource(MR.strings.support_chat),
       onTitleClick = null,
       onTop = !oneHandUI.value || !chatBottomBar.value,
       showSearch = showSearch.value,

@@ -51,7 +51,7 @@ terminalChatConfig =
                     xftp = map (presetServer True) $ L.toList defaultXFTPServers,
                     useXFTP = 1,
                     chatRelays = zeroChatRelays,
-                    useChatRelays = 2
+                    useChatRelays = 0
                   }
               ],
             ntf = _defaultNtfServers,

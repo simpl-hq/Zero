@@ -46,8 +46,8 @@ validateServersTest = describe "validate user servers" $ do
     validateUserServers [invalidNoStorage] [] `shouldBe` ([USEStorageMissing aSMP Nothing], [])
   it "should fail with duplicate host" $ do
     validateUserServers [invalidDuplicateSrv] []
-      `shouldBe` ( [ USEDuplicateServer aSMP "smp://0YuTwO05YJWS8rkjn9eLJDjQhFKvIYd8d4xG8X1blIU=@smp8.simpl.global,beccx4yfxxbvyhqypaavemqurytl6hozr47wfc7uuecacjqdvwpw2xid.onion" "smp8.simpl.global",
-                     USEDuplicateServer aSMP "smp://abcd@smp8.simpl.global" "smp8.simpl.global"
+      `shouldBe` ( [ USEDuplicateServer aSMP "smp://pJ5gVPxIPmCXflOJ7W7avwpDka1mEHcNaHEqcAwBx0c=@zerorelay.simpl.global" "zerorelay.simpl.global",
+                     USEDuplicateServer aSMP "smp://abcd@zerorelay.simpl.global" "zerorelay.simpl.global"
                    ],
                    []
                  )
@@ -92,9 +92,9 @@ updatedServersTest = describe "validate user servers" $ do
     uss <-
       groupByOperator'
         ( ops'',
-          saveSrvs $ take 3 zeroChatSMPServers <> [newUserServer "smp://abcd@smp.example.im"],
+          saveSrvs $ zeroChatSMPServers <> [newUserServer "smp://abcd@smp.example.im"],
           saveSrvs $ map (presetServer True) $ L.take 3 defaultXFTPServers,
-          saveRelays $ take 2 zeroChatRelays <> [newChatRelay (mkRelayProfile "custom_relay" Nothing) ["example.im"] customRelayAddr]
+          saveRelays $ zeroChatRelays <> [newChatRelay (mkRelayProfile "custom_relay" Nothing) ["example.im"] customRelayAddr]
         )
     [op1, op2, op3] <- pure $ map updatedUserServers uss
     [p1, p2] <- pure operators
@@ -184,7 +184,7 @@ perServerRolesTest = describe "per-server roles" $ do
     selfHostedSMP :: ServerRolesOverride -> NewUserServer 'PSMP
     selfHostedSMP r = (newUserServer "smp://abcd@self.example.com" :: NewUserServer 'PSMP) {roles = r}
     opMatchedSMP :: ServerRolesOverride -> NewUserServer 'PSMP
-    opMatchedSMP r = (newUserServer "smp://abcd@smp8.simpl.global" :: NewUserServer 'PSMP) {roles = r}
+    opMatchedSMP r = (newUserServer "smp://abcd@zerorelay.simpl.global" :: NewUserServer 'PSMP) {roles = r}
     selfHostedUser :: ServerRolesOverride -> UpdatedUserOperatorServers
     selfHostedUser r =
       UpdatedUserOperatorServers
@@ -202,13 +202,19 @@ deriving instance Eq UserServersError
 
 deriving instance Eq UserServersWarning
 
+testChatRelays :: [NewUserChatRelay]
+testChatRelays =
+  [ presetChatRelay True (mkRelayProfile "Zero Relay 1" Nothing) ["zerorelay.simpl.global"] (either error id $ strDecode "https://zerorelay.simpl.global/r#Fp5RWXkiRFg-hgcDwC2v-MWnPfvEf42RgCqREntW0mw"),
+    presetChatRelay True (mkRelayProfile "Zero Relay 2" Nothing) ["zerorelay.simpl.global"] duplicateAddr
+  ]
+
 valid :: UpdatedUserOperatorServers
 valid =
   UpdatedUserOperatorServers
     { operator = Just operatorZero {operatorId = DBEntityId 1},
       smpServers = map (AUS SDBNew) zeroChatSMPServers,
       xftpServers = map (AUS SDBNew . presetServer True) $ L.toList defaultXFTPServers,
-      chatRelays = map (AUCR SDBNew) zeroChatRelays
+      chatRelays = map (AUCR SDBNew) testChatRelays
     }
 
 invalidNoServers :: UpdatedUserOperatorServers
@@ -235,7 +241,7 @@ invalidNoStorage =
 invalidDuplicateSrv :: UpdatedUserOperatorServers
 invalidDuplicateSrv =
   (valid :: UpdatedUserOperatorServers)
-    { smpServers = map (AUS SDBNew) $ zeroChatSMPServers <> [presetServer True "smp://abcd@smp8.simpl.global"]
+    { smpServers = map (AUS SDBNew) $ zeroChatSMPServers <> [presetServer True "smp://abcd@zerorelay.simpl.global:5223"]
     }
 
 invalidNoChatRelays :: UpdatedUserOperatorServers
@@ -244,14 +250,14 @@ invalidNoChatRelays = (valid :: UpdatedUserOperatorServers) {chatRelays = []}
 duplicateChatRelayName :: UpdatedUserOperatorServers
 duplicateChatRelayName =
   (valid :: UpdatedUserOperatorServers)
-    { chatRelays = map (AUCR SDBNew) $ zeroChatRelays <> [presetChatRelay True (mkRelayProfile "chat_relay_1" Nothing) ["simpl.global"] (either error id $ strDecode "https://smp444.simpl.global/r#Pz9qz7ZVljMofoRxiDDpL_w2DZSazK8IgafxqnWKv6Y")]
+    { chatRelays = map (AUCR SDBNew) $ testChatRelays <> [presetChatRelay True (mkRelayProfile "Zero Relay 1" Nothing) ["zerorelay.simpl.global"] (either error id $ strDecode "https://zerocdn.simpl.global/r#Pz9qz7ZVljMofoRxiDDpL_w2DZSazK8IgafxqnWKv6Y")]
     }
 
 invalidDuplicateChatRelayAddress :: UpdatedUserOperatorServers
 invalidDuplicateChatRelayAddress =
   (valid :: UpdatedUserOperatorServers)
-    { chatRelays = map (AUCR SDBNew) $ zeroChatRelays <> [presetChatRelay True (mkRelayProfile "chat_relay_4" Nothing) ["simpl.global"] duplicateAddr]
+    { chatRelays = map (AUCR SDBNew) $ testChatRelays <> [presetChatRelay True (mkRelayProfile "chat_relay_4" Nothing) ["zerorelay.simpl.global"] duplicateAddr]
     }
 
 duplicateAddr :: ShortLinkContact
-duplicateAddr = either error id $ strDecode "https://smp6.simpl.global/r#_qlQfogHGDJ8MAF2wKmkglRBM-xHR142gDJstKiGRQQ"
+duplicateAddr = either error id $ strDecode "https://zeroeu.simpl.global/r#_qlQfogHGDJ8MAF2wKmkglRBM-xHR142gDJstKiGRQQ"

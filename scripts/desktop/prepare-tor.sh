@@ -42,13 +42,17 @@ case "$KEY" in
 esac
 
 ARCHIVE="tor-expert-bundle-${KEY}-${TOR_VERSION}.tar.gz"
-URL="https://dist.torproject.org/torbrowser/${TOR_VERSION}/${ARCHIVE}"
+PRIMARY_URL="https://dist.torproject.org/torbrowser/${TOR_VERSION}/${ARCHIVE}"
+ARCHIVE_URL="https://archive.torproject.org/tor-package-archive/torbrowser/${TOR_VERSION}/${ARCHIVE}"
 
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 echo "[zero] Downloading Tor Expert Bundle ${TOR_VERSION} for ${KEY}..."
-curl --fail --location --tlsv1.2 --retry 3 --retry-delay 2 "$URL" -o "${TMP_DIR}/${ARCHIVE}"
+if ! curl --fail --location --tlsv1.2 --retry 2 --retry-delay 2 "$PRIMARY_URL" -o "${TMP_DIR}/${ARCHIVE}"; then
+  echo "[zero] Falling back to Tor package archive for ${ARCHIVE}..."
+  curl --fail --location --tlsv1.2 --retry 3 --retry-delay 2 "$ARCHIVE_URL" -o "${TMP_DIR}/${ARCHIVE}"
+fi
 
 if command -v sha256sum >/dev/null 2>&1; then
   ACTUAL_SHA256="$(sha256sum "${TMP_DIR}/${ARCHIVE}" | awk '{print $1}')"
@@ -80,6 +84,9 @@ else
     [ -e "$lib" ] || continue
     cp -P "$lib" "$DEST_DIR/"
   done
+  if [ "$OS_ARG" = "linux" ] && command -v strip >/dev/null 2>&1; then
+    strip --strip-unneeded "${DEST_DIR}/tor" "${DEST_DIR}"/*.so* 2>/dev/null || true
+  fi
 fi
 
 echo "[zero] Bundled Tor into ${DEST_DIR}:"

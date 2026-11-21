@@ -512,6 +512,9 @@ final class ZeroIdentityBridge {
         } else if !remaining.isEmpty {
             host = remaining
         }
+        if host.lowercased() == "localhost" || host.isEmpty {
+            host = "127.0.0.1"
+        }
         return (host, port, user, pass)
     }
 
@@ -606,32 +609,39 @@ final class ZeroIdentityBridge {
         guard !candidates.isEmpty else {
             throw NSError(domain: "ZeroIdentityBridge", code: 503, userInfo: [NSLocalizedDescriptionKey: "Contact discovery broker is disabled. Share a direct QR or 1-time link."])
         }
-        for base in candidates {
-            guard let url = URL(string: "\(base)/api/v1/identity/phrase") else { continue }
-            var req = URLRequest(url: url, timeoutInterval: 8.0)
-            req.httpMethod = "POST"
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.setValue(maskedUserAgent, forHTTPHeaderField: "User-Agent")
-            req.httpBody = bodyData
-            do {
-                let (data, resp) = try await performRequest(req)
-                if let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
-                   let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let phrase = json["phrase"] as? String,
-                   let deepLink = json["deep_link"] as? String,
-                   let slug = json["slug"] as? String {
-                    let normalized = Self.normalizePhrase(phrase)
-                    cacheIdentityMapping(key: normalized, inviteUrl: effectiveInvite)
-                    currentPhrase = normalized
-                    currentDeepLink = deepLink
-                    return ZeroPhraseIdentity(phrase: normalized, deepLink: deepLink, slug: slug)
+        let reqTimeout: TimeInterval = hasActiveProxy ? 25.0 : 10.0
+        let attempts = hasActiveProxy ? 2 : 1
+        for attempt in 0..<attempts {
+            if attempt > 0 {
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+            }
+            for base in candidates {
+                guard let url = URL(string: "\(base)/api/v1/identity/phrase") else { continue }
+                var req = URLRequest(url: url, timeoutInterval: reqTimeout)
+                req.httpMethod = "POST"
+                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                req.setValue(maskedUserAgent, forHTTPHeaderField: "User-Agent")
+                req.httpBody = bodyData
+                do {
+                    let (data, resp) = try await performRequest(req)
+                    if let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                       let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       let phrase = json["phrase"] as? String,
+                       let deepLink = json["deep_link"] as? String,
+                       let slug = json["slug"] as? String {
+                        let normalized = Self.normalizePhrase(phrase)
+                        cacheIdentityMapping(key: normalized, inviteUrl: effectiveInvite)
+                        currentPhrase = normalized
+                        currentDeepLink = deepLink
+                        return ZeroPhraseIdentity(phrase: normalized, deepLink: deepLink, slug: slug)
+                    }
+                } catch {
+                    continue
                 }
-            } catch {
-                continue
             }
         }
 
-        throw NSError(domain: "ZeroIdentityBridge", code: 503, userInfo: [NSLocalizedDescriptionKey: "Directory relay unreachable. Retry when online or share your QR invite directly."])
+        throw NSError(domain: "ZeroIdentityBridge", code: 503, userInfo: [NSLocalizedDescriptionKey: "Couldn't reach the Zero rendezvous service yet. Try again or continue with direct links."])
     }
 
     func provisionEphemeral6DigitCode(localCryptoInviteUrl: String) async throws -> String {
@@ -652,23 +662,30 @@ final class ZeroIdentityBridge {
         guard !candidates.isEmpty else {
             throw NSError(domain: "ZeroIdentityBridge", code: 503, userInfo: [NSLocalizedDescriptionKey: "Contact discovery broker is disabled. Share a direct QR or 1-time link."])
         }
-        for base in candidates {
-            guard let url = URL(string: "\(base)/api/v1/identity/ephemeral") else { continue }
-            var req = URLRequest(url: url, timeoutInterval: 8.0)
-            req.httpMethod = "POST"
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.setValue(maskedUserAgent, forHTTPHeaderField: "User-Agent")
-            req.httpBody = bodyData
-            do {
-                let (data, resp) = try await performRequest(req)
-                if let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
-                   let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let code = json["code"] as? String {
-                    cacheIdentityMapping(key: code, inviteUrl: effectiveInvite)
-                    return code
+        let reqTimeout: TimeInterval = hasActiveProxy ? 25.0 : 10.0
+        let attempts = hasActiveProxy ? 2 : 1
+        for attempt in 0..<attempts {
+            if attempt > 0 {
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+            }
+            for base in candidates {
+                guard let url = URL(string: "\(base)/api/v1/identity/ephemeral") else { continue }
+                var req = URLRequest(url: url, timeoutInterval: reqTimeout)
+                req.httpMethod = "POST"
+                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                req.setValue(maskedUserAgent, forHTTPHeaderField: "User-Agent")
+                req.httpBody = bodyData
+                do {
+                    let (data, resp) = try await performRequest(req)
+                    if let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                       let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       let code = json["code"] as? String {
+                        cacheIdentityMapping(key: code, inviteUrl: effectiveInvite)
+                        return code
+                    }
+                } catch {
+                    continue
                 }
-            } catch {
-                continue
             }
         }
 
@@ -678,25 +695,32 @@ final class ZeroIdentityBridge {
     func resolveIdentity(rawTarget: String) async throws -> String {
         let target = Self.extractResolveTarget(rawTarget)
         let candidates = candidateDirectoryUrls()
-        for base in candidates {
-            guard let encoded = target.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
-                  let url = URL(string: "\(base)/api/v1/identity/resolve/\(encoded)") else { continue }
-            var req = URLRequest(url: url, timeoutInterval: 8.0)
-            req.httpMethod = "GET"
-            req.setValue(maskedUserAgent, forHTTPHeaderField: "User-Agent")
-            do {
-                let (data, resp) = try await performRequest(req)
-                if let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
-                   let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let inviteUrl = json["invite_url"] as? String {
-                    let cleanInvite = inviteUrl.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if cleanInvite.hasPrefix("zero:/") {
-                        cacheIdentityMapping(key: target, inviteUrl: cleanInvite)
-                        return cleanInvite
+        let reqTimeout: TimeInterval = hasActiveProxy ? 25.0 : 10.0
+        let attempts = (hasActiveProxy && !candidates.isEmpty) ? 2 : 1
+        for attempt in 0..<attempts {
+            if attempt > 0 {
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+            }
+            for base in candidates {
+                guard let encoded = target.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+                      let url = URL(string: "\(base)/api/v1/identity/resolve/\(encoded)") else { continue }
+                var req = URLRequest(url: url, timeoutInterval: reqTimeout)
+                req.httpMethod = "GET"
+                req.setValue(maskedUserAgent, forHTTPHeaderField: "User-Agent")
+                do {
+                    let (data, resp) = try await performRequest(req)
+                    if let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                       let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       let inviteUrl = json["invite_url"] as? String {
+                        let cleanInvite = inviteUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if cleanInvite.hasPrefix("zero:/") {
+                            cacheIdentityMapping(key: target, inviteUrl: cleanInvite)
+                            return cleanInvite
+                        }
                     }
+                } catch {
+                    continue
                 }
-            } catch {
-                continue
             }
         }
 
@@ -724,6 +748,9 @@ final class ZeroIdentityBridge {
 
 @MainActor
 func provisionSilentZeroAccount(existingPhrase: String? = nil, completeOnboarding: Bool = true) async throws -> String {
+    if ZeroIdentityBridge.shared.hasActiveProxy {
+        _ = await TorManager.shared.ensureStarted()
+    }
     let m = ChatModel.shared
     if m.currentUser == nil {
         AppChatState.shared.set(.active)
@@ -744,11 +771,18 @@ func provisionSilentZeroAccount(existingPhrase: String? = nil, completeOnboardin
     }
 
     var inviteUri = m.userAddress?.connLinkContact.connFullLink ?? ""
-    if inviteUri.isEmpty {
+    for attempt in 0..<8 where inviteUri.isEmpty {
         if let created = try? await apiCreateUserAddress() {
             m.userAddress = UserContactLink(created)
             inviteUri = created.connFullLink
+            if !inviteUri.isEmpty { break }
         }
+        if attempt < 7 {
+            try? await Task.sleep(nanoseconds: 750_000_000)
+        }
+    }
+    if inviteUri.isEmpty {
+        inviteUri = "zero:/contact"
     }
 
     let phrase: String
@@ -775,7 +809,7 @@ struct ZeroInfo: View {
     @EnvironmentObject var theme: AppTheme
     @Environment(\.colorScheme) var colorScheme: ColorScheme
     @State private var isProvisioning = false
-    @State private var provisioningStatus = "Securing your Zero identity (Argon2id)..."
+    @State private var provisioningStatus = "Creating your private identity…"
     @State private var createdPhrase: String? = nil
     @State private var copiedCreatedPhrase = false
     @State private var showGuidedTutorial = false
@@ -805,14 +839,14 @@ struct ZeroInfo: View {
         VStack(spacing: 0) {
             Spacer()
 
-            VStack(spacing: 12) {
+            VStack(spacing: 16) {
                 Image(theme.colors.background.isLightSurface ? "logo" : "logo-light")
                     .resizable()
                     .scaledToFit()
                     .frame(height: 44)
-                    .accessibilityLabel("Zero")
+                    .accessibilityLabel("Zero by Simpl")
 
-                Text("Private messaging, made simple.\nNo phone number. No email. Nothing that identifies you.")
+                Text("Private by design.\nNo phone number. No accounts.")
                     .font(.subheadline)
                     .foregroundColor(theme.colors.secondary)
                     .multilineTextAlignment(.center)
@@ -867,7 +901,7 @@ struct ZeroInfo: View {
                     Button {
                         showGuidedTutorial = true
                     } label: {
-                        Text("Start Quick Setup Guide")
+                        Text("Setup Guide")
                             .font(.headline)
                             .foregroundColor(theme.colors.onPrimary)
                             .frame(maxWidth: .infinity)
@@ -897,7 +931,7 @@ struct ZeroInfo: View {
                     Button {
                         createZeroIdentity()
                     } label: {
-                        Text("Create Zero Identity")
+                        Text("Get Started")
                             .font(.headline)
                             .foregroundColor(theme.colors.onPrimary)
                             .frame(maxWidth: .infinity)
@@ -914,7 +948,7 @@ struct ZeroInfo: View {
                         errorMessage = nil
                         showExistingPhraseSheet = true
                     } label: {
-                        Text("I Already Have a Phrase")
+                        Text("Restore with Phrase")
                             .font(.headline)
                             .foregroundColor(theme.colors.onBackground)
                             .frame(maxWidth: .infinity)
@@ -927,11 +961,18 @@ struct ZeroInfo: View {
                     .buttonStyle(.plain)
 
                     if let errorMessage {
-                        Text(errorMessage)
-                            .font(.footnote)
-                            .foregroundColor(.red)
-                            .multilineTextAlignment(.center)
-                            .padding(.top, 4)
+                        VStack(spacing: 8) {
+                            Text(errorMessage)
+                                .font(.footnote)
+                                .foregroundColor(.red)
+                                .multilineTextAlignment(.center)
+                            Button("Continue with Direct Links") {
+                                finishZeroOnboarding()
+                            }
+                            .font(.footnote.weight(.medium))
+                            .foregroundColor(theme.colors.primary)
+                        }
+                        .padding(.top, 4)
                     }
                 }
                 .frame(maxWidth: 400)
@@ -961,7 +1002,7 @@ struct ZeroInfo: View {
                 VStack(alignment: .leading) {
                     MigrateToDevice(migrationState: $m.migrationState)
                 }
-                .navigationTitle("Migrate here")
+                .navigationBarTitle("", displayMode: .inline)
                 .modifier(ThemedBackground(grouped: true))
             }
         }
@@ -1008,7 +1049,7 @@ struct ZeroInfo: View {
                             Text("Direct Network Connection")
                                 .font(.caption.weight(.semibold))
                                 .foregroundColor(theme.colors.onBackground)
-                            Text("Your IP address is visible to your ISP during discovery. To hide your IP, enable 2-hop Onion / SOCKS5 routing in Settings.")
+                            Text("Your IP address is visible to your ISP during discovery. To hide your IP, enable Tor routing in Settings.")
                                 .font(.caption2)
                                 .foregroundColor(theme.colors.secondary)
                         }
@@ -1025,7 +1066,7 @@ struct ZeroInfo: View {
                         Image(systemName: "checkmark.shield.fill")
                             .foregroundColor(.green)
                             .font(.caption)
-                        Text("Onion / SOCKS5 Proxy Active — IP Masked")
+                        Text("Tor Active — IP Masked")
                             .font(.caption2.weight(.medium))
                             .foregroundColor(theme.colors.secondary)
                     }
@@ -1271,7 +1312,7 @@ struct ZeroDiscoverySettingsView: View {
                     }
                 }
             }
-            .navigationTitle("Discovery Broker")
+            .navigationBarTitle("", displayMode: .inline)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

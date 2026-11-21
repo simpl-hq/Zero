@@ -374,24 +374,23 @@ fun CenterPartOfScreen() {
         ) {
           Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
           ) {
             Image(
               painterResource(if (isInDarkTheme()) MR.images.logo_light else MR.images.logo),
-              contentDescription = "Zero",
+              contentDescription = "Zero by Simpl",
               contentScale = ContentScale.Fit,
-              modifier = Modifier.height(34.dp)
+              modifier = Modifier.height(36.dp)
             )
             Text(
               stringResource(if (chatModel.desktopNoUserNoRemote) MR.strings.no_connected_mobile else MR.strings.no_selected_chat),
               color = MaterialTheme.colors.secondary
             )
-            OutlinedButton(
+            TextButton(
               onClick = { openZeroGuidedTutorial(allowSettingsShortcuts = true) },
-              shape = RoundedCornerShape(999.dp),
-              border = BorderStroke(1.dp, MaterialTheme.colors.secondary.copy(alpha = 0.35f))
+              shape = RoundedCornerShape(999.dp)
             ) {
-              Text("Open Setup & Quick Guide")
+              Text("Quick Guide", color = MaterialTheme.colors.primary)
             }
           }
         }

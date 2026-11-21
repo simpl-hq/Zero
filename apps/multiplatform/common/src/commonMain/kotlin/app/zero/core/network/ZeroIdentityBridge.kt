@@ -3,8 +3,10 @@ package app.zero.core.network
 // Broker client for 4-word phrase provisioning, ephemeral 6-digit pairing codes, invite-bound Argon2id PoW, and TURN tokens.
 
 import app.zero.core.common.model.ChatController.appPrefs
+import app.zero.core.common.model.NetworkProxyAuth
 import app.zero.core.common.views.call.RTCIceServer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -14,16 +16,22 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.io.ByteArrayOutputStream
+import java.io.EOFException
+import java.io.InputStream
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
-import java.net.Proxy
+import java.net.Socket
 import java.net.URL
 import java.security.MessageDigest
+import java.security.cert.Certificate
 import java.security.cert.X509Certificate
 import java.util.Base64
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLPeerUnverifiedException
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
 import kotlin.coroutines.coroutineContext
 
 data class ZeroPhraseIdentity(
@@ -112,8 +120,10 @@ class ZeroIdentityBridge(
     const val DEFAULT_POW_ZERO_BITS = 10
     private val ARGON2_SALT = "zero-argon2id-pow".toByteArray(Charsets.UTF_8)
     private const val MAX_SOLVER_ITERATIONS = 100_000L
-    private const val CONNECT_TIMEOUT_MS = 8_000
-    private const val READ_TIMEOUT_MS = 8_000
+    private const val CONNECT_TIMEOUT_MS = 10_000
+    private const val READ_TIMEOUT_MS = 10_000
+    private const val SOCKS_CONNECT_TIMEOUT_MS = 25_000
+    private const val SOCKS_READ_TIMEOUT_MS = 25_000
     private const val MASKED_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
 
     private val EPHEMERAL_DIGITS_REGEX = Regex("^\\d{6}$")
@@ -244,10 +254,17 @@ class ZeroIdentityBridge(
     return cleanInvite
   }
 
+  private suspend fun ensureProxyReadyIfEnabled() {
+    if (runCatching { appPrefs.networkUseSocksProxy.get() }.getOrDefault(false)) {
+      TorRuntime.ensureStarted()
+    }
+  }
+
   suspend fun provisionPhraseAndDeepLink(
     localCryptoInviteUrl: String
   ): ZeroPhraseIdentity = withContext(Dispatchers.IO) {
     val cleanInvite = validateInviteUrl(localCryptoInviteUrl)
+    ensureProxyReadyIfEnabled()
     val timestamp = System.currentTimeMillis() / 1000
     val verifiedNonce = solveArgon2idPuzzle(cleanInvite, timestamp)
 
@@ -263,25 +280,29 @@ class ZeroIdentityBridge(
     }
 
     var lastError: Throwable? = null
-    for (base in bases) {
-      try {
-        val responseText = executeHttpRequest(
-          url = "$base/api/v1/identity/phrase",
-          method = "POST",
-          body = payload
-        )
-        val json = Json.parseToJsonElement(responseText).jsonObject
-        val phrase = json["phrase"]?.jsonPrimitive?.content
-        val deepLink = json["deep_link"]?.jsonPrimitive?.content
-        val slug = json["slug"]?.jsonPrimitive?.content
-        if (!phrase.isNullOrBlank() && !deepLink.isNullOrBlank() && !slug.isNullOrBlank()) {
-          val normalized = normalizePhrase(phrase)
-          cacheIdentityLocally(normalized, cleanInvite)
-          cacheIdentityLocally(slug, cleanInvite)
-          return@withContext ZeroPhraseIdentity(normalized, deepLink, slug)
+    val attempts = if (hasActiveProxy()) 2 else 1
+    repeat(attempts) { attempt ->
+      if (attempt > 0) delay(1_200)
+      for (base in bases) {
+        try {
+          val responseText = executeHttpRequest(
+            url = "$base/api/v1/identity/phrase",
+            method = "POST",
+            body = payload
+          )
+          val json = Json.parseToJsonElement(responseText).jsonObject
+          val phrase = json["phrase"]?.jsonPrimitive?.content
+          val deepLink = json["deep_link"]?.jsonPrimitive?.content
+          val slug = json["slug"]?.jsonPrimitive?.content
+          if (!phrase.isNullOrBlank() && !deepLink.isNullOrBlank() && !slug.isNullOrBlank()) {
+            val normalized = normalizePhrase(phrase)
+            cacheIdentityLocally(normalized, cleanInvite)
+            cacheIdentityLocally(slug, cleanInvite)
+            return@withContext ZeroPhraseIdentity(normalized, deepLink, slug)
+          }
+        } catch (e: Throwable) {
+          lastError = e
         }
-      } catch (e: Throwable) {
-        lastError = e
       }
     }
 
@@ -292,6 +313,7 @@ class ZeroIdentityBridge(
     localCryptoInviteUrl: String
   ): ZeroEphemeralCode = withContext(Dispatchers.IO) {
     val cleanInvite = validateInviteUrl(localCryptoInviteUrl)
+    ensureProxyReadyIfEnabled()
     val timestamp = System.currentTimeMillis() / 1000
     val verifiedNonce = solveArgon2idPuzzle(cleanInvite, timestamp)
 
@@ -307,23 +329,27 @@ class ZeroIdentityBridge(
     }
 
     var lastError: Throwable? = null
-    for (base in bases) {
-      try {
-        val responseText = executeHttpRequest(
-          url = "$base/api/v1/identity/ephemeral",
-          method = "POST",
-          body = payload
-        )
-        val json = Json.parseToJsonElement(responseText).jsonObject
-        val code = json["code"]?.jsonPrimitive?.content
-        val ttl = json["expires_in"]?.jsonPrimitive?.intOrNull ?: 300
-        if (!code.isNullOrBlank()) {
-          val normalized = normalizeEphemeralCode(code)
-          cacheIdentityLocally(normalized, cleanInvite)
-          return@withContext ZeroEphemeralCode(normalized, ttl)
+    val attempts = if (hasActiveProxy()) 2 else 1
+    repeat(attempts) { attempt ->
+      if (attempt > 0) delay(1_200)
+      for (base in bases) {
+        try {
+          val responseText = executeHttpRequest(
+            url = "$base/api/v1/identity/ephemeral",
+            method = "POST",
+            body = payload
+          )
+          val json = Json.parseToJsonElement(responseText).jsonObject
+          val code = json["code"]?.jsonPrimitive?.content
+          val ttl = json["expires_in"]?.jsonPrimitive?.intOrNull ?: 300
+          if (!code.isNullOrBlank()) {
+            val normalized = normalizeEphemeralCode(code)
+            cacheIdentityLocally(normalized, cleanInvite)
+            return@withContext ZeroEphemeralCode(normalized, ttl)
+          }
+        } catch (e: Throwable) {
+          lastError = e
         }
-      } catch (e: Throwable) {
-        lastError = e
       }
     }
 
@@ -332,25 +358,29 @@ class ZeroIdentityBridge(
 
   suspend fun resolveIdentity(rawTarget: String): String = withContext(Dispatchers.IO) {
     val target = extractResolveTarget(rawTarget)
-    if (runCatching { appPrefs.networkUseSocksProxy.get() }.getOrDefault(false)) TorRuntime.ensureStarted()
+    ensureProxyReadyIfEnabled()
     val bases = candidateBaseUrls()
     var lastError: Throwable? = if (bases.isEmpty()) {
       IllegalStateException("Contact discovery broker is disabled; share a direct QR or 1-time link.")
     } else null
-    for (base in bases) {
-      try {
-        val responseText = executeHttpRequest(
-          url = "$base/api/v1/identity/resolve/$target",
-          method = "GET",
-          body = null
-        )
-        val json = Json.parseToJsonElement(responseText).jsonObject
-        val inviteUrl = json["invite_url"]?.jsonPrimitive?.content
-        if (!inviteUrl.isNullOrBlank()) {
-          return@withContext validateResolvedInviteUrl(inviteUrl)
+    val attempts = if (hasActiveProxy() && bases.isNotEmpty()) 2 else 1
+    repeat(attempts) { attempt ->
+      if (attempt > 0) delay(1_200)
+      for (base in bases) {
+        try {
+          val responseText = executeHttpRequest(
+            url = "$base/api/v1/identity/resolve/$target",
+            method = "GET",
+            body = null
+          )
+          val json = Json.parseToJsonElement(responseText).jsonObject
+          val inviteUrl = json["invite_url"]?.jsonPrimitive?.content
+          if (!inviteUrl.isNullOrBlank()) {
+            return@withContext validateResolvedInviteUrl(inviteUrl)
+          }
+        } catch (e: Throwable) {
+          lastError = e
         }
-      } catch (e: Throwable) {
-        lastError = e
       }
     }
 
@@ -364,8 +394,7 @@ class ZeroIdentityBridge(
 
     if (lastError != null && hasActiveProxy() && bases.isNotEmpty()) {
       throw IllegalStateException(
-        "Tor protection is on, but no Tor proxy answered. Start Tor or Orbot (localhost:9050) and try again. " +
-          "You can turn Tor off under Settings > Network & servers, but that exposes your IP address.",
+        "Tor protection is on, but the Zero network couldn't be reached yet. Wait a moment for Tor to finish connecting and try again.",
         lastError
       )
     }
@@ -373,6 +402,7 @@ class ZeroIdentityBridge(
   }
 
   suspend fun fetchEphemeralTurnServers(): List<RTCIceServer>? = withContext(Dispatchers.IO) {
+    ensureProxyReadyIfEnabled()
     for (base in candidateBaseUrls()) {
       try {
         val responseText = executeHttpRequest(
@@ -404,12 +434,19 @@ class ZeroIdentityBridge(
     if (!url.protocol.equals("https", ignoreCase = true)) {
       throw SSLPeerUnverifiedException("Plaintext HTTP rejected for broker host ${url.host}")
     }
+    val httpsConn = conn as? HttpsURLConnection
+      ?: throw SSLPeerUnverifiedException("Expected HTTPS connection for ${url.host}")
+    verifyBrokerTlsCertificates(httpsConn.serverCertificates, url)
+  }
+
+  private fun verifyBrokerTlsCertificates(certs: Array<out Certificate>, url: URL) {
+    if (!url.protocol.equals("https", ignoreCase = true)) {
+      throw SSLPeerUnverifiedException("Plaintext HTTP rejected for broker host ${url.host}")
+    }
     val host = url.host.lowercase()
     if (host !in SIMPL_BROKER_HOSTS) return
-    val httpsConn = conn as? HttpsURLConnection
-      ?: throw SSLPeerUnverifiedException("Expected HTTPS connection for $host")
     val sha256 = MessageDigest.getInstance("SHA-256")
-    val matched = httpsConn.serverCertificates.any { cert ->
+    val matched = certs.any { cert ->
       val x509 = cert as? X509Certificate ?: return@any false
       val spkiPin = Base64.getEncoder().encodeToString(sha256.digest(x509.publicKey.encoded))
       spkiPin in SIMPL_BROKER_SPKI_PINS
@@ -419,10 +456,20 @@ class ZeroIdentityBridge(
     }
   }
 
+  private data class ActiveSocksProxy(
+    val host: String,
+    val port: Int,
+    val username: String? = null,
+    val password: String? = null
+  )
+
   private fun executeHttpRequest(url: String, method: String, body: String?): String {
     val parsedUrl = URL(url)
-    val proxy = resolveActiveSocksProxy()
-    val conn = (if (proxy != null) parsedUrl.openConnection(proxy) else parsedUrl.openConnection()) as HttpURLConnection
+    val proxyConfig = resolveActiveSocksProxy()
+    if (proxyConfig != null) {
+      return executeHttpOverSocks5h(parsedUrl, method, body, proxyConfig)
+    }
+    val conn = parsedUrl.openConnection() as HttpURLConnection
     conn.instanceFollowRedirects = false
     conn.connectTimeout = CONNECT_TIMEOUT_MS
     conn.readTimeout = READ_TIMEOUT_MS
@@ -456,26 +503,226 @@ class ZeroIdentityBridge(
     }
   }
 
+  private fun executeHttpOverSocks5h(
+    url: URL,
+    method: String,
+    body: String?,
+    proxy: ActiveSocksProxy
+  ): String {
+    if (!url.protocol.equals("https", ignoreCase = true)) {
+      throw SSLPeerUnverifiedException("Plaintext HTTP rejected for broker host ${url.host}")
+    }
+    val targetHost = url.host
+    val targetPort = if (url.port > 0) url.port else 443
+    val hostBytes = targetHost.toByteArray(Charsets.UTF_8)
+    require(hostBytes.size in 1..255) { "Invalid host length for SOCKS5h: $targetHost" }
+
+    val tunnel = Socket()
+    try {
+      tunnel.connect(InetSocketAddress(proxy.host, proxy.port), SOCKS_CONNECT_TIMEOUT_MS)
+      tunnel.soTimeout = SOCKS_READ_TIMEOUT_MS
+      val rawOut = tunnel.getOutputStream()
+      val rawIn = tunnel.getInputStream()
+
+      val userBytes = proxy.username?.toByteArray(Charsets.UTF_8)?.takeIf { it.size in 1..255 }
+      val passBytes = (proxy.password ?: "").toByteArray(Charsets.UTF_8).takeIf { it.size <= 255 }
+      if (userBytes != null && passBytes != null) {
+        rawOut.write(byteArrayOf(0x05, 0x02, 0x00, 0x02))
+      } else {
+        rawOut.write(byteArrayOf(0x05, 0x01, 0x00))
+      }
+      rawOut.flush()
+      val greet = readExactBytes(rawIn, 2)
+      val chosenAuth = greet[1].toInt() and 0xFF
+      if (greet[0].toInt() != 0x05 || (chosenAuth != 0x00 && chosenAuth != 0x02)) {
+        throw IllegalStateException("SOCKS5 handshake rejected ($chosenAuth)")
+      }
+      if (chosenAuth == 0x02) {
+        val u = userBytes ?: ByteArray(0)
+        val p = passBytes ?: ByteArray(0)
+        val authReq = ByteArrayOutputStream(3 + u.size + p.size)
+        authReq.write(0x01)
+        authReq.write(u.size)
+        authReq.write(u)
+        authReq.write(p.size)
+        authReq.write(p)
+        rawOut.write(authReq.toByteArray())
+        rawOut.flush()
+        val authResp = readExactBytes(rawIn, 2)
+        if (authResp[1].toInt() != 0x00) {
+          throw IllegalStateException("SOCKS5 username/password authentication failed")
+        }
+      }
+
+      // SOCKS5h CONNECT with ATYP=0x03 (domain name) so DNS resolves remotely inside Tor
+      val req = ByteArrayOutputStream(7 + hostBytes.size)
+      req.write(0x05)
+      req.write(0x01) // CONNECT
+      req.write(0x00) // RSV
+      req.write(0x03) // DOMAINNAME
+      req.write(hostBytes.size)
+      req.write(hostBytes)
+      req.write((targetPort ushr 8) and 0xFF)
+      req.write(targetPort and 0xFF)
+      rawOut.write(req.toByteArray())
+      rawOut.flush()
+
+      val respHead = readExactBytes(rawIn, 4)
+      if (respHead[0].toInt() != 0x05 || respHead[1].toInt() != 0x00) {
+        throw IllegalStateException("SOCKS5h connect failed with code ${respHead[1].toInt() and 0xFF}")
+      }
+      when (respHead[3].toInt() and 0xFF) {
+        0x01 -> readExactBytes(rawIn, 4 + 2)
+        0x03 -> {
+          val len = rawIn.read()
+          if (len < 0) throw EOFException("Unexpected EOF reading SOCKS5h bound domain")
+          readExactBytes(rawIn, len + 2)
+        }
+        0x04 -> readExactBytes(rawIn, 16 + 2)
+        else -> throw IllegalStateException("Unknown SOCKS5h address type: ${respHead[3].toInt() and 0xFF}")
+      }
+
+      val sslSocket = (SSLSocketFactory.getDefault() as SSLSocketFactory)
+        .createSocket(tunnel, targetHost, targetPort, true) as SSLSocket
+      sslSocket.soTimeout = SOCKS_READ_TIMEOUT_MS
+      sslSocket.sslParameters = sslSocket.sslParameters.apply {
+        endpointIdentificationAlgorithm = "HTTPS"
+      }
+      sslSocket.startHandshake()
+      verifyBrokerTlsCertificates(sslSocket.session.peerCertificates, url)
+
+      val pathWithQuery = buildString {
+        append(url.path.ifEmpty { "/" })
+        if (!url.query.isNullOrEmpty()) {
+          append('?')
+          append(url.query)
+        }
+      }
+      val bodyBytes = body?.toByteArray(Charsets.UTF_8)
+      val headerText = buildString {
+        append("$method $pathWithQuery HTTP/1.1\r\n")
+        append("Host: $targetHost\r\n")
+        append("User-Agent: $MASKED_USER_AGENT\r\n")
+        append("Accept: application/json\r\n")
+        append("Cache-Control: no-store\r\n")
+        append("Connection: close\r\n")
+        if (bodyBytes != null) {
+          append("Content-Type: application/json; charset=utf-8\r\n")
+          append("Content-Length: ${bodyBytes.size}\r\n")
+        }
+        append("\r\n")
+      }
+      val tlsOut = sslSocket.outputStream
+      tlsOut.write(headerText.toByteArray(Charsets.US_ASCII))
+      if (bodyBytes != null) {
+        tlsOut.write(bodyBytes)
+      }
+      tlsOut.flush()
+
+      val tlsIn = sslSocket.inputStream
+      val statusLine = readAsciiLine(tlsIn)
+      val statusCode = statusLine.split(' ').getOrNull(1)?.toIntOrNull()
+        ?: throw IllegalStateException("Malformed HTTP status line: $statusLine")
+      val headers = mutableMapOf<String, String>()
+      while (true) {
+        val line = readAsciiLine(tlsIn)
+        if (line.isEmpty()) break
+        val idx = line.indexOf(':')
+        if (idx > 0) {
+          headers[line.substring(0, idx).trim().lowercase()] = line.substring(idx + 1).trim()
+        }
+      }
+
+      val isChunked = headers["transfer-encoding"]?.lowercase()?.contains("chunked") == true
+      val contentLength = headers["content-length"]?.toIntOrNull()
+      val responseBytes = when {
+        isChunked -> readChunkedBody(tlsIn)
+        contentLength != null -> readExactBytes(tlsIn, contentLength)
+        else -> tlsIn.readBytes()
+      }
+      val text = responseBytes.toString(Charsets.UTF_8)
+      if (statusCode !in 200..299) {
+        throw IllegalStateException("Directory HTTP $statusCode: $text")
+      }
+      return text
+    } finally {
+      runCatching { tunnel.close() }
+    }
+  }
+
+  private fun readExactBytes(input: InputStream, count: Int): ByteArray {
+    val buf = ByteArray(count)
+    var offset = 0
+    while (offset < count) {
+      val n = input.read(buf, offset, count - offset)
+      if (n < 0) throw EOFException("Unexpected EOF after $offset of $count bytes")
+      offset += n
+    }
+    return buf
+  }
+
+  private fun readAsciiLine(input: InputStream): String {
+    val out = ByteArrayOutputStream(64)
+    while (true) {
+      val b = input.read()
+      if (b < 0) {
+        if (out.size() == 0) throw EOFException("Unexpected EOF reading HTTP line")
+        break
+      }
+      if (b == '\n'.code) break
+      if (b != '\r'.code) out.write(b)
+    }
+    return out.toString(Charsets.US_ASCII.name())
+  }
+
+  private fun readChunkedBody(input: InputStream): ByteArray {
+    val out = ByteArrayOutputStream()
+    while (true) {
+      val sizeLine = readAsciiLine(input).substringBefore(';').trim()
+      val chunkSize = sizeLine.toIntOrNull(16)
+        ?: throw IllegalStateException("Invalid HTTP chunk size: $sizeLine")
+      if (chunkSize == 0) {
+        while (readAsciiLine(input).isNotEmpty()) {}
+        break
+      }
+      out.write(readExactBytes(input, chunkSize))
+      readAsciiLine(input)
+    }
+    return out.toByteArray()
+  }
+
   fun hasActiveProxy(): Boolean = resolveActiveSocksProxy() != null
 
-  private fun resolveActiveSocksProxy(): Proxy? {
+  private fun resolveActiveSocksProxy(): ActiveSocksProxy? {
     val useSocks = runCatching { appPrefs.networkUseSocksProxy.get() }.getOrDefault(false)
     if (!useSocks) return null
     val netProxy = try {
       appPrefs.networkProxy.get()
     } catch (t: Throwable) {
-      throw IllegalStateException("SOCKS5 proxy enabled but configuration could not be read", t)
+      throw IllegalStateException("Tor enabled but configuration could not be read", t)
     }
-    val host = netProxy.host.trim().ifBlank { "localhost" }
-    val port = netProxy.port
-    if (port !in 1..65535) {
-      throw IllegalStateException("SOCKS5 proxy enabled with invalid port: $port")
+    val host = TorRuntime.normalizeLoopbackHost(netProxy.host)
+    val configuredPort = netProxy.port
+    if (configuredPort !in 1..65535) {
+      throw IllegalStateException("Tor enabled with invalid port: $configuredPort")
     }
-    return Proxy(Proxy.Type.SOCKS, InetSocketAddress(host, port))
+    val port = if (host == TorRuntime.SOCKS_HOST && configuredPort == TorRuntime.SOCKS_PORT) {
+      TorRuntime.activePort
+    } else {
+      configuredPort
+    }
+    val user = if (netProxy.auth == NetworkProxyAuth.USERNAME && netProxy.username.isNotBlank()) {
+      netProxy.username.trim()
+    } else {
+      null
+    }
+    val pass = if (user != null) netProxy.password.trim() else null
+    return ActiveSocksProxy(host = host, port = port, username = user, password = pass)
   }
 
   suspend fun relaySupportMessage(message: String, senderPin: String? = null): Boolean = withContext(Dispatchers.IO) {
     try {
+      ensureProxyReadyIfEnabled()
       val bases = candidateBaseUrls().ifEmpty { listOf("https://zeroapi.simpl.global") }
       val payload = buildJsonObject {
         put("message", message)

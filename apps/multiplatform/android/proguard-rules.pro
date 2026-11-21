@@ -19,6 +19,12 @@
     native <methods>;
 }
 
+# Preserve Guardian Project TorService JNI fields/methods & Tor control socket classes
+-keep class org.torproject.jni.** { *; }
+-keep class net.freehaven.tor.control.** { *; }
+-dontwarn org.torproject.jni.**
+-dontwarn net.freehaven.tor.control.**
+
 # Entirely erase diagnostic logs and telemetry streams from output packages
 -assumenosideeffects class android.util.Log {
     public static boolean isLoggable(java.lang.String, int);

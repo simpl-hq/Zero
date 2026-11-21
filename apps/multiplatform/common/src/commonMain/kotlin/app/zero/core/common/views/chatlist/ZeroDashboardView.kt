@@ -1,9 +1,8 @@
 package app.zero.core.common.views.chatlist
 
-// clean home ui view with 4 word phrase card active chats and quick connect
-
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -15,7 +14,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
@@ -33,11 +31,23 @@ import app.zero.core.common.model.ChatModel
 import app.zero.core.common.platform.chatModel
 import app.zero.core.common.views.helpers.ModalManager
 import app.zero.core.common.views.helpers.withBGApi
+import app.zero.core.common.views.newchat.AddGroupView
 import app.zero.core.common.views.onboarding.openZeroGuidedTutorial
 import app.zero.core.common.views.usersettings.networkAndServers.NetworkAndServersView
 import app.zero.core.network.ZeroIdentityBridge
 import app.zero.core.res.MR
 import dev.icerock.moko.resources.compose.painterResource
+import kotlinx.coroutines.delay
+
+private suspend fun resolveUserSilentInviteUri(model: ChatModel): String? {
+  repeat(10) { attempt ->
+    val connLink = model.controller.apiCreateOrGetSilentUserAddress(model.remoteHostId())
+    val uri = connLink?.connShortLink ?: connLink?.connFullLink
+    if (!uri.isNullOrBlank()) return uri
+    if (attempt < 9) delay(800)
+  }
+  return null
+}
 
 @Composable
 fun ZeroDashboardView(
@@ -49,150 +59,139 @@ fun ZeroDashboardView(
   deepLink: String? = null,
   ephemeralCode: String? = null,
   onGenerateInPersonCode: (() -> Unit)? = null,
-  onOpenTutorialClick: (() -> Unit)? = null
+  onOpenTutorialClick: (() -> Unit)? = null,
+  onCreateGroupClick: (() -> Unit)? = null
 ) {
   val clipboardManager = LocalClipboardManager.current
   var copiedLabel by remember { mutableStateOf<String?>(null) }
+  val isPhraseReady = userAccountPin.isNotBlank() && !userAccountPin.startsWith("•") && !userAccountPin.startsWith("Creating")
 
-  Scaffold(
-    topBar = {
-      TopAppBar(
-        backgroundColor = MaterialTheme.colors.background,
-        elevation = 0.dp,
-        title = {
-          Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(
-              "ZERO",
-              style = MaterialTheme.typography.h1,
-              fontSize = 18.sp,
-              fontWeight = FontWeight.Bold,
-              letterSpacing = 2.4.sp,
-              color = MaterialTheme.colors.onBackground
-            )
-            Text(
-              "BY SIMPL",
-              fontSize = 9.sp,
-              fontFamily = FontFamily.Monospace,
-              fontWeight = FontWeight.Medium,
-              letterSpacing = 1.4.sp,
-              color = MaterialTheme.colors.secondary
-            )
-          }
-        },
-        actions = {
+  Box(
+    modifier = Modifier
+      .fillMaxSize()
+      .background(MaterialTheme.colors.background)
+      .padding(horizontal = 24.dp, vertical = 20.dp),
+    contentAlignment = Alignment.Center
+  ) {
+    Column(
+      modifier = Modifier
+        .widthIn(max = 440.dp)
+        .fillMaxSize(),
+      verticalArrangement = Arrangement.SpaceBetween
+    ) {
+      Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 12.dp),
+          horizontalArrangement = Arrangement.End,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
           if (onOpenTutorialClick != null) {
-            IconButton(onClick = onOpenTutorialClick) {
+            IconButton(
+              onClick = onOpenTutorialClick,
+              modifier = Modifier.size(34.dp)
+            ) {
               Icon(
                 painter = painterResource(MR.images.ic_help),
                 contentDescription = "Quick guide",
-                tint = MaterialTheme.colors.primary
+                tint = MaterialTheme.colors.secondary,
+                modifier = Modifier.size(19.dp)
               )
             }
           }
-          IconButton(onClick = onNavigateToAdvancedSettings) {
+          IconButton(
+            onClick = onNavigateToAdvancedSettings,
+            modifier = Modifier.size(34.dp)
+          ) {
             Icon(
               painter = painterResource(MR.images.ic_settings),
               contentDescription = "Network settings",
-              tint = MaterialTheme.colors.secondary
+              tint = MaterialTheme.colors.secondary,
+              modifier = Modifier.size(19.dp)
             )
           }
         }
-      )
-    }
-  ) { padding ->
-    Column(
-      modifier = Modifier
-        .fillMaxSize()
-        .padding(padding)
-        .padding(horizontal = 24.dp, vertical = 20.dp)
-    ) {
-      Text(
-        "Private messaging. No phone number. No tracking.",
-        style = MaterialTheme.typography.body1,
-        color = MaterialTheme.colors.secondary,
-        modifier = Modifier.padding(bottom = 20.dp)
-      )
-      Card(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(bottom = 24.dp)
-          .clickable(
-            onClickLabel = "Copy your private phrase",
-            role = Role.Button
-          ) {
-            clipboardManager.setText(AnnotatedString(userAccountPin))
-            copiedLabel = "PHRASE COPIED"
-          },
-        shape = RoundedCornerShape(20.dp),
-        elevation = 0.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colors.onSurface.copy(alpha = 0.12f)),
-        backgroundColor = MaterialTheme.colors.surface
-      ) {
-        Column(
-          modifier = Modifier.padding(vertical = 24.dp, horizontal = 20.dp),
-          horizontalAlignment = Alignment.CenterHorizontally
+
+        Card(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clickable(
+              enabled = isPhraseReady,
+              onClickLabel = "Copy your Zero phrase",
+              role = Role.Button
+            ) {
+              clipboardManager.setText(AnnotatedString(userAccountPin))
+              copiedLabel = "Copied to clipboard"
+            },
+          shape = RoundedCornerShape(20.dp),
+          elevation = 0.dp,
+          border = BorderStroke(1.dp, MaterialTheme.colors.onSurface.copy(alpha = 0.12f)),
+          backgroundColor = MaterialTheme.colors.surface
         ) {
-          Text(
-            copiedLabel ?: "YOUR PRIVATE PHRASE · TAP TO COPY",
-            style = MaterialTheme.typography.caption,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 1.4.sp,
-            color = if (copiedLabel != null) MaterialTheme.colors.primary else MaterialTheme.colors.secondary,
-            textAlign = TextAlign.Center
-          )
-          Spacer(Modifier.height(12.dp))
-          Text(
-            userAccountPin,
-            style = MaterialTheme.typography.h1,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
-            textAlign = TextAlign.Center,
-            color = MaterialTheme.colors.onSurface
-          )
-          if (!ephemeralCode.isNullOrBlank()) {
+          Column(
+            modifier = Modifier.padding(vertical = 24.dp, horizontal = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+          ) {
+            Text(
+              copiedLabel ?: if (isPhraseReady) "Your Zero Phrase · Tap to copy" else "Your Zero Phrase",
+              style = MaterialTheme.typography.caption,
+              fontWeight = FontWeight.Medium,
+              color = if (copiedLabel != null) MaterialTheme.colors.primary else MaterialTheme.colors.secondary,
+              textAlign = TextAlign.Center
+            )
             Spacer(Modifier.height(12.dp))
             Text(
-              "IN-PERSON CODE · EXPIRES IN 5 MIN",
-              fontSize = 10.sp,
-              fontFamily = FontFamily.Monospace,
-              fontWeight = FontWeight.Medium,
-              letterSpacing = 0.8.sp,
-              color = MaterialTheme.colors.secondary
+              userAccountPin.ifBlank { "Creating your phrase…" },
+              style = MaterialTheme.typography.h1,
+              fontSize = if (isPhraseReady) 21.sp else 16.sp,
+              fontWeight = if (isPhraseReady) FontWeight.Bold else FontWeight.Medium,
+              fontFamily = if (isPhraseReady) FontFamily.Monospace else FontFamily.Default,
+              textAlign = TextAlign.Center,
+              color = if (isPhraseReady) MaterialTheme.colors.onSurface else MaterialTheme.colors.secondary
             )
-            Spacer(Modifier.height(4.dp))
-            Text(
-              ephemeralCode,
-              fontSize = 13.sp,
-              fontFamily = FontFamily.Monospace,
-              fontWeight = FontWeight.SemiBold,
-              color = MaterialTheme.colors.primary
-            )
-          }
-          Spacer(Modifier.height(12.dp))
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-          ) {
-            if (!deepLink.isNullOrBlank()) {
-              OutlinedButton(
-                onClick = {
-                  clipboardManager.setText(AnnotatedString(deepLink))
-                  copiedLabel = "DEEP LINK COPIED"
-                },
-                modifier = Modifier.weight(1f).height(38.dp),
-                shape = RoundedCornerShape(10.dp)
-              ) {
-                Text("Copy Link", fontSize = 12.sp, maxLines = 1)
-              }
+            if (!ephemeralCode.isNullOrBlank()) {
+              Spacer(Modifier.height(12.dp))
+              Text(
+                "In-person code · 5 min",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colors.secondary
+              )
+              Spacer(Modifier.height(4.dp))
+              Text(
+                ephemeralCode,
+                fontSize = 15.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colors.primary
+              )
             }
-            if (onGenerateInPersonCode != null) {
-              OutlinedButton(
-                onClick = onGenerateInPersonCode,
-                modifier = Modifier.weight(1f).height(38.dp),
-                shape = RoundedCornerShape(10.dp)
-              ) {
-                Text("6-Digit Code", fontSize = 12.sp, maxLines = 1)
+            Spacer(Modifier.height(14.dp))
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              if (!deepLink.isNullOrBlank()) {
+                OutlinedButton(
+                  onClick = {
+                    clipboardManager.setText(AnnotatedString(deepLink))
+                    copiedLabel = "Invite link copied"
+                  },
+                  modifier = Modifier.weight(1f).height(38.dp),
+                  shape = RoundedCornerShape(10.dp)
+                ) {
+                  Text("Copy Link", fontSize = 12.sp, maxLines = 1)
+                }
+              }
+              if (onGenerateInPersonCode != null) {
+                OutlinedButton(
+                  onClick = onGenerateInPersonCode,
+                  modifier = Modifier.weight(1f).height(38.dp),
+                  shape = RoundedCornerShape(10.dp)
+                ) {
+                  Text("6-Digit Code", fontSize = 12.sp, maxLines = 1)
+                }
               }
             }
           }
@@ -204,17 +203,19 @@ fun ZeroDashboardView(
           modifier = Modifier.weight(1f).fillMaxWidth(),
           contentAlignment = Alignment.Center
         ) {
-          Column(horizontalAlignment = Alignment.CenterHorizontally) {
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+          ) {
             Text(
-              "Your private space",
+              "Start a conversation",
               style = MaterialTheme.typography.h2,
               fontWeight = FontWeight.SemiBold,
               color = MaterialTheme.colors.onBackground,
               textAlign = TextAlign.Center
             )
-            Spacer(Modifier.height(8.dp))
             Text(
-              "Connect with someone to start a conversation.",
+              "Share your phrase or connect with a phrase, link, or 6-digit code.",
               style = MaterialTheme.typography.body2,
               color = MaterialTheme.colors.secondary,
               textAlign = TextAlign.Center
@@ -222,50 +223,50 @@ fun ZeroDashboardView(
           }
         }
       } else {
-        Text(
-          "CONVERSATIONS",
-          style = MaterialTheme.typography.caption,
-          fontFamily = FontFamily.Monospace,
-          fontWeight = FontWeight.SemiBold,
-          letterSpacing = 1.2.sp,
-          color = MaterialTheme.colors.secondary,
-          modifier = Modifier.padding(bottom = 12.dp)
-        )
-        LazyColumn(
-          modifier = Modifier.weight(1f).fillMaxWidth(),
-          verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-          items(activeChats, key = { it.id }) { chat ->
-            Surface(
-              modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onSelectChat(chat) },
-              shape = RoundedCornerShape(12.dp),
-              color = MaterialTheme.colors.surface,
-              border = BorderStroke(1.dp, MaterialTheme.colors.onSurface.copy(alpha = 0.1f))
-            ) {
-              Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
+        Column(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 20.dp)) {
+          Text(
+            "Conversations",
+            style = MaterialTheme.typography.caption,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colors.secondary,
+            modifier = Modifier.padding(bottom = 12.dp)
+          )
+          LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            items(activeChats, key = { it.id }) { chat ->
+              Surface(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clickable { onSelectChat(chat) },
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colors.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colors.onSurface.copy(alpha = 0.1f))
               ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text(
-                    text = chat.chatInfo.chatViewName,
-                    style = MaterialTheme.typography.subtitle1,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                  )
-                  val preview = chat.chatItems.lastOrNull()?.content?.text ?: ""
-                  if (preview.isNotEmpty()) {
-                    Spacer(Modifier.height(2.dp))
+                Row(
+                  modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                  verticalAlignment = Alignment.CenterVertically
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
                     Text(
-                      text = preview,
-                      style = MaterialTheme.typography.body2,
-                      color = MaterialTheme.colors.secondary,
+                      text = chat.chatInfo.chatViewName,
+                      style = MaterialTheme.typography.subtitle1,
+                      fontWeight = FontWeight.SemiBold,
                       maxLines = 1,
                       overflow = TextOverflow.Ellipsis
                     )
+                    val preview = chat.chatItems.lastOrNull()?.content?.text ?: ""
+                    if (preview.isNotEmpty()) {
+                      Spacer(Modifier.height(2.dp))
+                      Text(
+                        text = preview,
+                        style = MaterialTheme.typography.body2,
+                        color = MaterialTheme.colors.secondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                      )
+                    }
                   }
                 }
               }
@@ -274,21 +275,37 @@ fun ZeroDashboardView(
         }
       }
 
-      Spacer(Modifier.height(16.dp))
-
-      Button(
-        onClick = onAddContactClick,
-        modifier = Modifier.fillMaxWidth().height(54.dp),
-        shape = RoundedCornerShape(999.dp),
-        elevation = ButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
-        colors = ButtonDefaults.buttonColors(backgroundColor = MaterialTheme.colors.primary)
-      ) {
-        Text(
-          "Connect privately",
-          color = MaterialTheme.colors.onPrimary,
-          fontSize = 15.sp,
-          fontWeight = FontWeight.Medium
-        )
+      Column(modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
+        Button(
+          onClick = onAddContactClick,
+          modifier = Modifier.fillMaxWidth().height(52.dp),
+          shape = RoundedCornerShape(999.dp),
+          elevation = ButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
+          colors = ButtonDefaults.buttonColors(backgroundColor = MaterialTheme.colors.primary)
+        ) {
+          Text(
+            "New Message",
+            color = MaterialTheme.colors.onPrimary,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold
+          )
+        }
+        if (onCreateGroupClick != null) {
+          Spacer(Modifier.height(10.dp))
+          OutlinedButton(
+            onClick = onCreateGroupClick,
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            shape = RoundedCornerShape(999.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colors.onSurface.copy(alpha = 0.16f))
+          ) {
+            Text(
+              "New Group",
+              color = MaterialTheme.colors.onBackground,
+              fontSize = 15.sp,
+              fontWeight = FontWeight.Medium
+            )
+          }
+        }
       }
     }
   }
@@ -307,7 +324,7 @@ fun ZeroConnectByPinDialog(
     shape = RoundedCornerShape(16.dp),
     title = {
       Text(
-        "Connect Privately",
+        "New Message",
         fontWeight = FontWeight.SemiBold,
         fontSize = 18.sp
       )
@@ -315,7 +332,7 @@ fun ZeroConnectByPinDialog(
     text = {
       Column {
         Text(
-          "Enter a 4-word phrase, deep link, or 6-digit in-person code.",
+          "Enter a 4-word phrase, invite link, or 6-digit code.",
           fontSize = 13.sp,
           color = MaterialTheme.colors.secondary,
           modifier = Modifier.padding(bottom = 10.dp)
@@ -347,7 +364,7 @@ fun ZeroConnectByPinDialog(
         onClick = {
           val resolved = ZeroIdentityBridge.extractResolveTarget(targetText)
           if (resolved.isBlank()) {
-            errorText = "Enter a valid 4-word phrase, deep link, or 6-digit code"
+            errorText = "Enter a valid 4-word phrase, invite link, or 6-digit code."
           } else {
             onConnectPin(resolved)
           }
@@ -377,8 +394,7 @@ fun ZeroAccountPinBannerCard(model: ChatModel = chatModel) {
   LaunchedEffect(savedPhrase) {
     if (savedPhrase.isNullOrBlank()) {
       withBGApi {
-        val connLink = model.controller.apiCreateOrGetSilentUserAddress(model.remoteHostId())
-        val inviteUrl = connLink?.connShortLink ?: connLink?.connFullLink ?: "zero:/contact"
+        val inviteUrl = resolveUserSilentInviteUri(model) ?: return@withBGApi
         val res = runCatching {
           identityBridge.provisionPhraseAndDeepLink(inviteUrl)
         }.getOrNull()
@@ -390,7 +406,8 @@ fun ZeroAccountPinBannerCard(model: ChatModel = chatModel) {
     }
   }
 
-  val displayPhrase = savedPhrase ?: "••••-••••-••••-••••"
+  val isReady = !savedPhrase.isNullOrBlank()
+  val displayPhrase = savedPhrase ?: "Creating your phrase…"
 
   Card(
     modifier = Modifier.fillMaxWidth(),
@@ -409,36 +426,35 @@ fun ZeroAccountPinBannerCard(model: ChatModel = chatModel) {
         Column(
           modifier = Modifier
             .fillMaxWidth()
-            .clickable {
-              if (!savedPhrase.isNullOrBlank()) {
+            .clickable(enabled = isReady) {
+              if (isReady) {
                 clipboardManager.setText(AnnotatedString(displayPhrase))
-                copiedLabel = "4-WORD PHRASE COPIED"
+                copiedLabel = "Copied to clipboard"
               }
             }
             .padding(vertical = 4.dp),
           horizontalAlignment = Alignment.CenterHorizontally
         ) {
           Text(
-            copiedLabel ?: "YOUR 4-WORD PHRASE",
+            copiedLabel ?: "Your Zero Phrase",
             style = MaterialTheme.typography.caption,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 1.2.sp,
+            fontWeight = FontWeight.Medium,
             color = if (copiedLabel != null) MaterialTheme.colors.primary else MaterialTheme.colors.secondary
           )
           Spacer(Modifier.height(6.dp))
           Text(
             displayPhrase,
             style = MaterialTheme.typography.h1,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
+            fontSize = if (isReady) 18.sp else 15.sp,
+            fontWeight = if (isReady) FontWeight.Bold else FontWeight.Medium,
+            fontFamily = if (isReady) FontFamily.Monospace else FontFamily.Default,
             textAlign = TextAlign.Center,
-            color = MaterialTheme.colors.onSurface
+            color = if (isReady) MaterialTheme.colors.onSurface else MaterialTheme.colors.secondary
           )
           if (!ephemeralCode.isNullOrBlank()) {
             Spacer(Modifier.height(6.dp))
             Text(
-              "In-Person (5m): $ephemeralCode",
+              "In-person (5m): $ephemeralCode",
               fontSize = 13.sp,
               fontFamily = FontFamily.Monospace,
               fontWeight = FontWeight.SemiBold,
@@ -452,8 +468,8 @@ fun ZeroAccountPinBannerCard(model: ChatModel = chatModel) {
         ) {
           Icon(
             painterResource(MR.images.ic_help),
-            contentDescription = "Setup & Quick Guide",
-            tint = MaterialTheme.colors.primary,
+            contentDescription = "Quick guide",
+            tint = MaterialTheme.colors.secondary,
             modifier = Modifier.size(18.dp)
           )
         }
@@ -470,9 +486,9 @@ fun ZeroAccountPinBannerCard(model: ChatModel = chatModel) {
             }
             if (link != null) {
               clipboardManager.setText(AnnotatedString(link))
-              copiedLabel = "DEEP LINK COPIED"
+              copiedLabel = "Invite link copied"
             } else {
-              copiedLabel = "BROKER OFFLINE — USE QR"
+              copiedLabel = "Connecting to network…"
             }
           },
           modifier = Modifier.weight(1f).height(40.dp),
@@ -483,15 +499,18 @@ fun ZeroAccountPinBannerCard(model: ChatModel = chatModel) {
         OutlinedButton(
           onClick = {
             withBGApi {
-              val connLink = model.controller.apiCreateOrGetSilentUserAddress(model.remoteHostId())
-              val inviteUrl = connLink?.connShortLink ?: connLink?.connFullLink ?: "zero:/contact"
+              val inviteUrl = resolveUserSilentInviteUri(model)
+              if (inviteUrl == null) {
+                copiedLabel = "Connecting to network…"
+                return@withBGApi
+              }
               val code = runCatching {
                 identityBridge.provisionEphemeral6DigitCode(inviteUrl).code
               }.getOrNull()
               if (code != null) {
                 ephemeralCode = code
               } else {
-                copiedLabel = "BROKER OFFLINE — USE QR"
+                copiedLabel = "Rendezvous unavailable"
               }
             }
           },
@@ -504,16 +523,16 @@ fun ZeroAccountPinBannerCard(model: ChatModel = chatModel) {
       Spacer(Modifier.height(10.dp))
       Button(
         onClick = { showConnectDialog = true },
-        modifier = Modifier.fillMaxWidth().height(48.dp),
+        modifier = Modifier.fillMaxWidth().height(46.dp),
         shape = RoundedCornerShape(999.dp),
         elevation = ButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
         colors = ButtonDefaults.buttonColors(backgroundColor = MaterialTheme.colors.primary)
       ) {
         Text(
-          "Connect (Phrase, Link, or 6-Digit Code)",
+          "New Message",
           color = MaterialTheme.colors.onPrimary,
           fontSize = 14.sp,
-          fontWeight = FontWeight.Medium
+          fontWeight = FontWeight.SemiBold
         )
       }
     }
@@ -549,22 +568,29 @@ fun ZeroIntegratedDashboard(
   val identityBridge = remember { ZeroIdentityBridge() }
 
   LaunchedEffect(userAccountPin, savedPhrase) {
-    if (userAccountPin.isBlank() && savedPhrase.isNullOrBlank()) {
+    val active = userAccountPin.ifBlank { savedPhrase ?: "" }
+    if (active.isNotBlank() && deepLink.isNullOrBlank()) {
+      deepLink = "${ZeroIdentityBridge.DEEP_LINK_PREFIX}${active.lowercase().replace("-", "")}"
+    }
+    if (active.isBlank()) {
       withBGApi {
-        val connLink = model.controller.apiCreateOrGetSilentUserAddress(model.remoteHostId())
-        val inviteUrl = connLink?.connShortLink ?: connLink?.connFullLink ?: "zero:/contact"
-        val res = runCatching {
-          identityBridge.provisionPhraseAndDeepLink(inviteUrl)
-        }.getOrNull()
-        if (res != null) {
-          deepLink = res.deepLink
-          appPrefs.zeroAccountPin.set(res.phrase)
+        repeat(3) { attempt ->
+          if (attempt > 0) delay(2_500)
+          val inviteUrl = resolveUserSilentInviteUri(model) ?: "zero:/contact"
+          val res = runCatching {
+            identityBridge.provisionPhraseAndDeepLink(inviteUrl)
+          }.getOrNull()
+          if (res != null) {
+            deepLink = res.deepLink
+            appPrefs.zeroAccountPin.set(res.phrase)
+            return@withBGApi
+          }
         }
       }
     }
   }
 
-  val effectivePhrase = userAccountPin.ifBlank { savedPhrase ?: "••••-••••-••••-••••" }
+  val effectivePhrase = userAccountPin.ifBlank { savedPhrase ?: "Creating your phrase…" }
   val visibleChats = model.chats.value.filter { it.chatInfo !is ChatInfo.Local }
 
   ZeroDashboardView(
@@ -574,8 +600,7 @@ fun ZeroIntegratedDashboard(
     ephemeralCode = ephemeralCode,
     onGenerateInPersonCode = {
       withBGApi {
-        val connLink = model.controller.apiCreateOrGetSilentUserAddress(model.remoteHostId())
-        val inviteUrl = connLink?.connShortLink ?: connLink?.connFullLink ?: "zero:/contact"
+        val inviteUrl = resolveUserSilentInviteUri(model) ?: "zero:/contact"
         val code = runCatching {
           identityBridge.provisionEphemeral6DigitCode(inviteUrl).code
         }.getOrNull()
@@ -597,6 +622,11 @@ fun ZeroIntegratedDashboard(
     },
     onOpenTutorialClick = {
       openZeroGuidedTutorial(allowSettingsShortcuts = true)
+    },
+    onCreateGroupClick = {
+      ModalManager.start.showModalCloseable { close ->
+        AddGroupView(model, model.currentRemoteHost.value, close = close, closeAll = close)
+      }
     }
   )
 

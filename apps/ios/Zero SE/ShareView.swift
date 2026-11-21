@@ -43,7 +43,7 @@ struct ShareView: View {
                     ProgressView().frame(maxHeight: .infinity)
                 }
             }
-            .navigationTitle("Share")
+            .navigationBarTitle("", displayMode: .inline)
             .safeAreaInset(edge: .bottom) {
                 switch model.bottomBar {
                 case .sendButton:

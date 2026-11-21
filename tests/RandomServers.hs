@@ -10,7 +10,7 @@
 
 module RandomServers where
 
-import Control.Monad (replicateM)
+import Control.Monad (void)
 import Data.Foldable (foldMap')
 import Data.List (sortOn)
 import Data.List.NonEmpty (NonEmpty)
@@ -23,27 +23,21 @@ import Zero.Messaging.Protocol (ProtoServerWithAuth (..), SProtocolType (..), Us
 import Test.Hspec
 
 randomServersTests :: Spec
-randomServersTests = describe "choosig random servers" $ do
-  it "should choose 2 + 3 random SMP servers and keep the rest disabled" testRandomSMPServers
-  it "should choose 1 + 3 random XFTP servers and keep the rest disabled" testRandomXFTPServers
+randomServersTests = describe "choosing preset servers" $ do
+  it "should enable all live SMP preset servers" testRandomSMPServers
+  it "should enable all live XFTP preset servers" testRandomXFTPServers
 
 deriving instance Eq ServerRoles
 
 deriving instance Eq (UserServer' s p)
 
 testRandomSMPServers :: IO ()
-testRandomSMPServers = do
-  [srvs1, srvs2, srvs3] <-
-    replicateM 3 $
-      checkEnabled SPSMP 5 False =<< chooseRandomServers (presetServers defaultChatConfig)
-  (srvs1 == srvs2 && srvs2 == srvs3) `shouldBe` False
+testRandomSMPServers =
+  void $ checkEnabled SPSMP 2 True =<< chooseRandomServers (presetServers defaultChatConfig)
 
 testRandomXFTPServers :: IO ()
-testRandomXFTPServers = do
-  [srvs1, srvs2, srvs3] <-
-    replicateM 3 $
-      checkEnabled SPXFTP 4 False =<< chooseRandomServers (presetServers defaultChatConfig)
-  (srvs1 == srvs2 && srvs2 == srvs3) `shouldBe` False
+testRandomXFTPServers =
+  void $ checkEnabled SPXFTP 1 True =<< chooseRandomServers (presetServers defaultChatConfig)
 
 checkEnabled :: UserProtocol p => SProtocolType p -> Int -> Bool -> NonEmpty (PresetOperator) -> IO [NewUserServer p]
 checkEnabled p n allUsed presetOps' = do

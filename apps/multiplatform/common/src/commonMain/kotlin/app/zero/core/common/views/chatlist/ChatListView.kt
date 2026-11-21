@@ -408,13 +408,13 @@ private fun ConnectBannerCard() {
 private fun BoxScope.ChatListWithLoadingScreen(searchText: MutableState<TextFieldValue>, listState: LazyListState) {
   if (chatModel.chatRunning.value == null) {
     Text(stringResource(MR.strings.loading_chats), Modifier.align(Alignment.Center), color = MaterialTheme.colors.secondary)
-  } else if (shouldShowOnboarding()) {
-    if (appPlatform.isAndroid) AndroidOnboardingCards()
+  } else if (shouldShowOnboarding() && appPlatform.isAndroid) {
+    AndroidOnboardingCards()
   } else {
     if (!chatModel.desktopNoUserNoRemote) {
       ChatList(searchText = searchText, listState)
     }
-    if (chatModel.chats.value.isEmpty() && !chatModel.switchingUsersAndHosts.value && !chatModel.desktopNoUserNoRemote) {
+    if (chatModel.chats.value.filter { it.chatInfo !is ChatInfo.Local }.isEmpty() && !chatModel.switchingUsersAndHosts.value && !chatModel.desktopNoUserNoRemote) {
       Text(stringResource(MR.strings.you_have_no_chats), Modifier.align(Alignment.Center), color = MaterialTheme.colors.secondary)
     }
   }
@@ -587,34 +587,32 @@ private fun ChatListToolbar(userPickerState: MutableStateFlow<AnimatedViewState>
       }
     },
     title = {
-      if (!shouldShowOnboarding()) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DEFAULT_SPACE_AFTER_ICON)) {
-          Image(
-            painterResource(if (isInDarkTheme()) MR.images.logo_light else MR.images.logo),
-            contentDescription = stringResource(MR.strings.your_chats),
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.height(22.dp)
-          )
-          SubscriptionStatusIndicator(
-            click = {
-              ModalManager.start.closeModals()
-              val summary = serversSummary.value
-              ModalManager.start.showModalCloseable(
-                endButtons = {
-                  if (summary != null) {
-                    ShareButton {
-                      val json = Json {
-                        prettyPrint = true
-                      }
-                      val text = json.encodeToString(PresentedServersSummary.serializer(), summary)
-                      clipboard.shareText(text)
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DEFAULT_SPACE_AFTER_ICON)) {
+        Image(
+          painterResource(if (isInDarkTheme()) MR.images.logo_light else MR.images.logo),
+          contentDescription = stringResource(MR.strings.your_chats),
+          contentScale = ContentScale.Fit,
+          modifier = Modifier.height(24.dp)
+        )
+        SubscriptionStatusIndicator(
+          click = {
+            ModalManager.start.closeModals()
+            val summary = serversSummary.value
+            ModalManager.start.showModalCloseable(
+              endButtons = {
+                if (summary != null) {
+                  ShareButton {
+                    val json = Json {
+                      prettyPrint = true
                     }
+                    val text = json.encodeToString(PresentedServersSummary.serializer(), summary)
+                    clipboard.shareText(text)
                   }
                 }
-              ) { ServersSummaryView(chatModel.currentRemoteHost.value, serversSummary) }
-            }
-          )
-        }
+              }
+            ) { ServersSummaryView(chatModel.currentRemoteHost.value, serversSummary) }
+          }
+        )
       }
     },
     onTitleClick = if (canScrollToZero.value) { { scrollToBottom(scope, listState) } } else null,

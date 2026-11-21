@@ -84,18 +84,18 @@ defaultChatConfig =
               [ PresetOperator
                   { operator = Just operatorZero,
                     smp = zeroChatSMPServers,
-                    useSMP = 2,
+                    useSMP = 1,
                     xftp = map (presetServer True) $ L.toList defaultXFTPServers,
                     useXFTP = 1,
                     chatRelays = zeroChatRelays,
-                    useChatRelays = 2
+                    useChatRelays = 0
                   },
                 PresetOperator
                   { operator = Just operatorFlux,
                     smp = fluxSMPServers,
-                    useSMP = 3,
+                    useSMP = 1,
                     xftp = fluxXFTPServers,
-                    useXFTP = 3,
+                    useXFTP = 0,
                     chatRelays = [],
                     useChatRelays = 0
                   }
@@ -104,7 +104,7 @@ defaultChatConfig =
             netCfg = defaultNetworkConfig
           },
       shortLinkPresetServers = allPresetServers,
-      presetDomains = [".simpl.global", ".eu.simpl.global"],
+      presetDomains = [".simpl.global"],
       tbqSize = 1024,
       fileChunkSize = 15780,
       xftpDescrPartSize = 14000,

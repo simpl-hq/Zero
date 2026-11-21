@@ -33,9 +33,11 @@ import app.zero.core.common.ui.theme.*
 import app.zero.core.common.views.helpers.*
 import app.zero.core.common.views.migration.MigrateToDeviceView
 import app.zero.core.common.views.migration.MigrationToState
+import app.zero.core.network.TorRuntime
 import app.zero.core.network.ZeroIdentityBridge
 import app.zero.core.res.MR
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import dev.icerock.moko.resources.StringResource
 import dev.icerock.moko.resources.compose.painterResource
@@ -53,6 +55,9 @@ private enum class ZeroPinMode {
 }
 
 private suspend fun ensureSeamlessProfileAndNetwork(chatModel: ChatModel): User? {
+  if (runCatching { appPrefs.networkUseSocksProxy.get() }.getOrDefault(false)) {
+    TorRuntime.ensureStarted()
+  }
   var user = chatModel.currentUser.value ?: chatModel.controller.apiGetActiveUser(null)
   if (user == null) {
     val suffix = (1000 + SecureRandom().nextInt(9000)).toString()
@@ -65,6 +70,8 @@ private suspend fun ensureSeamlessProfileAndNetwork(chatModel: ChatModel): User?
       chatModel.setDeliveryReceipts.value = false
       chatModel.controller.startChat(user)
     }
+  } else if (chatModel.chatRunning.value != true) {
+    runCatching { chatModel.controller.startChat(user) }
   }
   prepareChatBeforeFinishingOnboarding()
   val defaultOps = chatModel.conditions.value.serverOperators
@@ -80,6 +87,16 @@ private suspend fun ensureSeamlessProfileAndNetwork(chatModel: ChatModel): User?
     }
   }
   return user
+}
+
+private suspend fun awaitUserInviteUri(chatModel: ChatModel): String? {
+  repeat(8) { attempt ->
+    val connLink = chatModel.controller.apiCreateOrGetSilentUserAddress(chatModel.remoteHostId())
+    val uri = connLink?.connShortLink ?: connLink?.connFullLink
+    if (!uri.isNullOrBlank()) return uri
+    if (attempt < 7) delay(750)
+  }
+  return null
 }
 
 @Composable
@@ -117,23 +134,23 @@ private fun AboutZeroView() {
   ) {
     Spacer(Modifier.statusBarsPadding().padding(top = AppBarHeight * fontSizeSqrtMultiplier))
     Box(
-      modifier = Modifier.widthIn(max = 156.dp).padding(top = 8.dp),
+      modifier = Modifier.padding(top = 8.dp),
       contentAlignment = Alignment.Center
     ) {
       ZeroLogo()
     }
     Text(
-      text = "Privacy Should Be Effortless.",
+      text = "Private by design.",
       style = MaterialTheme.typography.h2,
       fontWeight = FontWeight.SemiBold,
       textAlign = TextAlign.Center
     )
     Text(
-      text = "Post-quantum Double Ratchet encryption over unidirectional queues, 2-hop private onion routing, XFTP media transfers, and local SQLCipher storage.",
+      text = "End-to-end encrypted messaging over private onion routing, stored locally on your device.",
       style = MaterialTheme.typography.body2,
       color = MaterialTheme.colors.secondary,
       textAlign = TextAlign.Center,
-      modifier = Modifier.widthIn(max = 460.dp)
+      modifier = Modifier.widthIn(max = 420.dp)
     )
 
     if (!savedPhrase.isNullOrBlank()) {
@@ -156,9 +173,9 @@ private fun AboutZeroView() {
           verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
           Text(
-            if (copied) "4-WORD PHRASE COPIED" else "YOUR 4-WORD ZERO PHRASE",
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
+            if (copied) "Copied to clipboard" else "Your Zero Phrase",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
             color = if (copied) MaterialTheme.colors.primary else MaterialTheme.colors.secondary
           )
           Text(
@@ -180,7 +197,7 @@ private fun AboutZeroView() {
       colors = ButtonDefaults.buttonColors(backgroundColor = MaterialTheme.colors.primary),
       modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth().height(50.dp)
     ) {
-      Text("Start Quick Setup Guide", color = MaterialTheme.colors.onPrimary, fontWeight = FontWeight.SemiBold)
+      Text("Quick Guide", color = MaterialTheme.colors.onPrimary, fontWeight = FontWeight.SemiBold)
     }
   }
 }
@@ -221,13 +238,20 @@ private fun MinimalistZeroOnboarding(chatModel: ChatModel) {
       verticalArrangement = Arrangement.Center
     ) {
       Box(
-        modifier = Modifier.widthIn(max = 188.dp).padding(bottom = 4.dp),
+        modifier = Modifier.padding(bottom = 12.dp),
         contentAlignment = Alignment.Center
       ) {
         ZeroLogo()
       }
 
-      Spacer(Modifier.height(40.dp))
+      Text(
+        text = "Private by design.\nNo phone number. No accounts.",
+        style = MaterialTheme.typography.body2,
+        color = MaterialTheme.colors.secondary,
+        textAlign = TextAlign.Center
+      )
+
+      Spacer(Modifier.height(36.dp))
 
       when (mode) {
         ZeroPinMode.INITIAL -> {
@@ -237,13 +261,12 @@ private fun MinimalistZeroOnboarding(chatModel: ChatModel) {
               mode = ZeroPinMode.PROVISIONING
               withBGApi {
                 ensureSeamlessProfileAndNetwork(chatModel)
-                val connLink = chatModel.controller.apiCreateOrGetSilentUserAddress(chatModel.remoteHostId())
-                val inviteUrl = connLink?.connShortLink ?: connLink?.connFullLink ?: "zero:/contact"
+                val inviteUrl = awaitUserInviteUri(chatModel) ?: "zero:/contact"
                 val phrase = runCatching {
                   identityBridge.provisionPhraseAndDeepLink(inviteUrl).phrase
                 }.getOrNull()
                 if (phrase == null) {
-                  statusError = "Unable to reach Zero identity broker. Check your connection and try again."
+                  statusError = "Couldn't reach the Zero rendezvous service yet. Try again or continue with direct links."
                   mode = ZeroPinMode.INITIAL
                   return@withBGApi
                 }
@@ -258,14 +281,14 @@ private fun MinimalistZeroOnboarding(chatModel: ChatModel) {
             colors = ButtonDefaults.buttonColors(backgroundColor = MaterialTheme.colors.primary)
           ) {
             Text(
-              "Create Zero Identity",
+              "Get Started",
               color = MaterialTheme.colors.onPrimary,
               fontSize = 17.sp,
-              fontWeight = FontWeight.Medium
+              fontWeight = FontWeight.SemiBold
             )
           }
 
-          Spacer(Modifier.height(16.dp))
+          Spacer(Modifier.height(14.dp))
 
           OutlinedButton(
             onClick = {
@@ -281,20 +304,36 @@ private fun MinimalistZeroOnboarding(chatModel: ChatModel) {
             )
           ) {
             Text(
-              "I Already Have a Phrase",
+              "Restore with Phrase",
               fontSize = 17.sp,
               fontWeight = FontWeight.Medium
             )
           }
 
           AnimatedVisibility(visible = statusError != null) {
-            Text(
-              text = statusError ?: "",
-              color = MaterialTheme.colors.error,
-              fontSize = 13.sp,
-              textAlign = TextAlign.Center,
+            Column(
+              horizontalAlignment = Alignment.CenterHorizontally,
               modifier = Modifier.padding(top = 12.dp)
-            )
+            ) {
+              Text(
+                text = statusError ?: "",
+                color = MaterialTheme.colors.error,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center
+              )
+              Spacer(Modifier.height(6.dp))
+              TextButton(
+                onClick = {
+                  appPrefs.onboardingStage.set(OnboardingStage.OnboardingComplete)
+                }
+              ) {
+                Text(
+                  "Continue with Direct Links",
+                  color = MaterialTheme.colors.primary,
+                  fontWeight = FontWeight.Medium
+                )
+              }
+            }
           }
         }
 
@@ -306,7 +345,7 @@ private fun MinimalistZeroOnboarding(chatModel: ChatModel) {
           )
           Spacer(Modifier.height(16.dp))
           Text(
-            "Securing your Zero identity (Argon2id)…",
+            "Connecting to the Zero network…",
             style = MaterialTheme.typography.body2,
             color = MaterialTheme.colors.secondary,
             textAlign = TextAlign.Center
@@ -331,10 +370,9 @@ private fun MinimalistZeroOnboarding(chatModel: ChatModel) {
               horizontalAlignment = Alignment.CenterHorizontally
             ) {
               Text(
-                if (copiedCreatedPhrase) "4-WORD PHRASE COPIED" else "YOUR 4-WORD PHRASE",
+                if (copiedCreatedPhrase) "Copied to clipboard" else "Your Zero Phrase",
                 fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 1.5.sp,
+                fontWeight = FontWeight.Medium,
                 color = if (copiedCreatedPhrase) MaterialTheme.colors.primary else MaterialTheme.colors.secondary
               )
               Spacer(Modifier.height(10.dp))
@@ -359,7 +397,7 @@ private fun MinimalistZeroOnboarding(chatModel: ChatModel) {
 
           Button(
             onClick = {
-              mode = ZeroPinMode.GUIDED_TUTORIAL
+              appPrefs.onboardingStage.set(OnboardingStage.OnboardingComplete)
             },
             modifier = Modifier.fillMaxWidth().height(54.dp),
             shape = RoundedCornerShape(999.dp),
@@ -367,10 +405,10 @@ private fun MinimalistZeroOnboarding(chatModel: ChatModel) {
             colors = ButtonDefaults.buttonColors(backgroundColor = MaterialTheme.colors.primary)
           ) {
             Text(
-              "Start Quick Setup Guide",
+              "Continue",
               color = MaterialTheme.colors.onPrimary,
               fontSize = 17.sp,
-              fontWeight = FontWeight.Medium
+              fontWeight = FontWeight.SemiBold
             )
           }
 
@@ -378,11 +416,11 @@ private fun MinimalistZeroOnboarding(chatModel: ChatModel) {
 
           TextButton(
             onClick = {
-              appPrefs.onboardingStage.set(OnboardingStage.OnboardingComplete)
+              mode = ZeroPinMode.GUIDED_TUTORIAL
             }
           ) {
             Text(
-              "Skip to Zero",
+              "Quick Guide",
               color = MaterialTheme.colors.secondary,
               fontWeight = FontWeight.Medium
             )
@@ -484,11 +522,9 @@ fun ZeroInfoLayout(
 fun ZeroLogo() {
   Image(
     painter = painterResource(if (isInDarkTheme()) MR.images.logo_light else MR.images.logo),
-    contentDescription = stringResource(MR.strings.image_descr_zero_logo),
-    contentScale = ContentScale.FillWidth,
-    modifier = Modifier
-      .padding(bottom = 10.dp)
-      .fillMaxWidth()
+    contentDescription = "Zero by Simpl",
+    contentScale = ContentScale.Fit,
+    modifier = Modifier.height(48.dp)
   )
 }
 
